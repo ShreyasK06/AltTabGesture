@@ -61,20 +61,16 @@ Found on real hardware: (a) AltTab's grid has rows, so the user needs up/down; (
 
 **My calls (marked as such):** Up arrow = swipe up (y assumed to grow upward on MultitouchSupport; `invertVertical` flips it; verify with `--log-touches`). Vertical step threshold default 0.12 (the pad is shorter than wide). Arrow events carry Option plus the secondary-fn and numeric-pad flags real arrow keys carry. Also fixes the `fromDefaults` bug where a value of exactly 1 was rejected as a Bool. Build script installs to /Applications (where the user now keeps the app) and gets an `INSTALL=0` build-only mode.
 
-## Addendum 2026-11-30: three-finger tap force-quits the frontmost app (user chose option C, overnight, no questions)
+## Addendum 2026-11-30: three-finger tap sends Command+W (close window)
 
-**Intent.** A quick three-finger tap force-quits the frontmost app immediately, no confirmation. The user chose this over a confirmation or the Force Quit window after being told the risk (unsaved work lost; taps are easy to trigger by accident).
+**History.** The user first asked for a three-finger tap that force-quits the frontmost app, chose the immediate variant, then changed the action to Command+W before it shipped. Nothing force-related is kept: no `ForceQuitPolicy`, no `forceTerminate`, no protected-app list.
+
+**Intent.** A quick three-finger tap closes the front window (⌘W), like closing a window on Windows with a gesture.
 
 **Goals**
-- Recognizer emits a new `GestureEvent.tap` when a three-finger session ends by lifting fingers (count != 3) with no steps, never having seen 4+ fingers, duration <= `tapMaxDuration` (0.30 s, frame timestamps) and mean travel <= `tapMaxTravel` (0.03 normalized, both axes). `reset()`-driven ends (sleep, disable, restart) never emit `.tap`.
-- `ShortcutDriver` ignores `.tap` (no keys, Option never pressed).
-- Shell: on `.tap`, if enabled and trusted and the policy allows, call `NSWorkspace.shared.frontmostApplication?.forceTerminate()`.
+- Recognizer emits `GestureEvent.tap` when a three-finger session ends by lifting (count < 3), with no steps, never having seen 4+ fingers recently, duration <= `tapMaxDuration` (0.30 s, measured from the first 3-finger frame) and travel <= `tapMaxTravel` (0.03). `reset()`-driven ends never tap. A tap shortly after a 4+ finger gesture (4 -> 3 -> 2 lift) or after another session (`tapIgnoreAfterSession`, 0.4 s) is ignored, and a negative or backwards timestamp is never a tap.
+- `ShortcutDriver` ignores `.tap` (Option is never pressed by a tap).
+- `KeyPoster` gains `tapCloseWindow()` which posts Command down, W (key code 13) down/up with the Command flag only, Command up. `PermissionGatedKeyPoster` gates it like other presses.
+- Shell: on `.tap`, if enabled, trusted and the setting is on, call `poster.tapCloseWindow()`. Menu toggle "Three-finger tap closes window (⌘W)" persisted under `tapCloseWindow` (default ON). The status line briefly shows "Closed window".
 
-**Safeguards that keep it immediate (my calls, since the user wants no confirmation)**
-- Menu toggle "Three-finger tap force quits frontmost app" persisted in UserDefaults key `tapForceQuit`, default ON (user's request); `defaults write com.local.alttabgesture tapForceQuit -bool false` also works.
-- Pure `ForceQuitPolicy` in Core: never force quits protected bundle IDs: this app (`com.local.alttabgesture`), AltTab (`com.lwouis.alt-tab-macos`), Finder, Dock, loginwindow, SystemUIServer, WindowServer-related system UI (`com.apple.finder`, `com.apple.dock`, `com.apple.loginwindow`, `com.apple.systemuiserver`); never nil/unknown apps; 1.5 s cooldown between force quits; a frontmost app identified only by bundle id (no id -> no action).
-- A just-ended swipe session never counts as a tap (steps seen); a tap right after a swipe/scroll (within 0.4 s of the previous session ending) is ignored.
-- The status line shows "Force quit <app name>" for a few seconds as feedback.
-- Honest limit: nothing prevents a deliberate or accidental fast three-finger tap from killing the frontmost app; documented in README.
-
-**Anti-goals.** No effect on swipes, Option-release guarantees, arrow keys or scroll blocking.
+**Safety.** Cmd+W only closes a window or tab and apps prompt for unsaved changes, so there is no confirmation. Option-release guarantees, swipes, arrows and scroll blocking are unchanged. macOS's own three-finger tap (Look up) must stay off.
