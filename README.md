@@ -243,3 +243,7 @@ The design and the reasoning behind it are in
 
 Built to complement [AltTab](https://alt-tab-macos.netlify.app). Trackpad access follows the approach used by
 long-standing tools such as Jitouch and MiddleClick.
+
+## License
+
+[MIT](LICENSE) © 2026 Shreyas Kakkar
