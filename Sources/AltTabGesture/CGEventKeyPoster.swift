@@ -13,7 +13,6 @@ final class CGEventKeyPoster: KeyPoster {
     }
 
     func setModifier(down: Bool) {
-        guard AXIsProcessTrusted() else { return }
         let source = CGEventSource(stateID: .hidSystemState)
         guard let event = CGEvent(keyboardEventSource: source, virtualKey: Self.optionKeyCode, keyDown: down) else { return }
         event.type = .flagsChanged
@@ -22,7 +21,6 @@ final class CGEventKeyPoster: KeyPoster {
     }
 
     func tapTab(shift: Bool) {
-        guard AXIsProcessTrusted() else { return }
         let source = CGEventSource(stateID: .hidSystemState)
         var flags: CGEventFlags = .maskAlternate
         if shift { flags.insert(.maskShift) }

@@ -76,4 +76,23 @@ final class FakePoster: KeyPoster {
         d.checkTimeout(now: 18.5)
         #expect(p.calls.last == .modifier(false))
     }
+
+    @Test func stepAfterEndedIsIgnored() {
+        let p = FakePoster()
+        let d = ShortcutDriver(poster: p)
+        d.handle(.began, now: 0)
+        d.handle(.ended, now: 1)
+        d.handle(.step(.next), now: 2)
+        #expect(p.calls == [.modifier(true), .modifier(false)])
+    }
+
+    @Test func beganReengagesAfterRelease() {
+        let p = FakePoster()
+        let d = ShortcutDriver(poster: p)
+        d.handle(.began, now: 0)
+        d.handle(.ended, now: 1)
+        d.handle(.began, now: 2)
+        d.handle(.step(.next), now: 3)
+        #expect(p.calls == [.modifier(true), .modifier(false), .modifier(true), .tab(shift: false)])
+    }
 }
