@@ -37,33 +37,81 @@ losing Accessibility permission, and via two watchdog timeouts (see [Safety](#sa
 
 ## Requirements
 
-- macOS 13 or later (developed and tested on macOS 26, Apple silicon)
-- [AltTab](https://alt-tab-macos.netlify.app) installed, with its shortcut set to <kbd>⌥ Option</kbd> + <kbd>Tab</kbd>
-  (its default)
-- Swift 6 toolchain (the Xcode Command Line Tools are enough; full Xcode is not required)
-- Accessibility permission for AltTabGesture (needed to post key events)
+- A Mac with a trackpad (built-in or Magic Trackpad), running macOS 13 or later
+  (developed and tested on macOS 26, Apple silicon)
+- [AltTab](https://alt-tab-macos.netlify.app), the window switcher this app drives (installation below)
+- The Xcode Command Line Tools, which provide the Swift 6 toolchain (full Xcode is not required)
+- Accessibility permission for AltTabGesture, needed to post key events
 
 ## Installation
 
+Setting this up takes four steps, in order: install AltTab, install the build tools, build AltTabGesture, then
+grant permissions and turn off the macOS gestures that conflict.
+
+### 1. Install AltTab
+
+AltTab is a free, open-source app that gives macOS a Windows-style <kbd>Alt</kbd> + <kbd>Tab</kbd> window
+switcher. AltTabGesture only supplies the gesture, so AltTab must be installed and running.
+
+Install it with [Homebrew](https://brew.sh):
+
 ```sh
-git clone <this repository>
+brew install --cask alt-tab
+```
+
+Or download the latest release from [alt-tab-macos.netlify.app](https://alt-tab-macos.netlify.app) (also on
+[GitHub](https://github.com/lwouis/alt-tab-macos)), unzip it, and drag **AltTab** into `/Applications`.
+
+Then open AltTab and set it up:
+
+1. **Launch AltTab.** It appears in the menu bar.
+2. **Grant the permissions it asks for.** Allow **Accessibility** and **Screen Recording** in
+   System Settings → Privacy & Security. Screen Recording is what lets AltTab show window previews.
+   Quit and reopen AltTab if macOS asks you to.
+3. **Check the shortcut.** Open AltTab's settings (menu-bar icon → *Settings…*) and look at the **Controls** tab.
+   The first shortcut should be hold <kbd>⌥ Option</kbd>, press <kbd>Tab</kbd>. That is AltTab's default, and
+   it is what this app presses. If you changed it, set it back.
+4. **Test it with the keyboard first.** Hold <kbd>⌥ Option</kbd> and tap <kbd>Tab</kbd>. The AltTab switcher
+   should appear; release <kbd>⌥</kbd> to switch. Once that works, the gesture will too.
+5. Optional: in AltTab's settings, turn on *Start at login* so the switcher is always there.
+
+### 2. Install the Xcode Command Line Tools
+
+AltTabGesture is built from source on your own Mac. If you have not already installed the command line tools:
+
+```sh
+xcode-select --install
+```
+
+Follow the prompts, then check with `swift --version`. It should report Swift 6 or later.
+
+### 3. Build and install AltTabGesture
+
+```sh
+git clone <repository-url>
 cd AltTabGesture
 scripts/build-app.sh
 ```
 
-The script builds a release binary, assembles `build/AltTabGesture.app`, ad-hoc signs it, and copies it to
-`/Applications/AltTabGesture.app`, quitting a running copy first. To build and sign `build/AltTabGesture.app`
-without installing, run `INSTALL=0 scripts/build-app.sh`. Then:
+The script builds a release binary, assembles `build/AltTabGesture.app`, signs it ad hoc, and copies it to
+`/Applications/AltTabGesture.app`, quitting a running copy first. Because you build it yourself, macOS shows no
+"unidentified developer" warning. To build and sign `build/AltTabGesture.app` without installing, run
+`INSTALL=0 scripts/build-app.sh`.
 
-1. **Launch it** (`open /Applications/AltTabGesture.app`). A hand icon appears in the menu bar.
+### 4. Set up AltTabGesture
+
+1. **Launch it:** `open /Applications/AltTabGesture.app`, or open it from Applications. A hand icon appears in
+   the menu bar and the app has no Dock icon.
 2. **Grant Accessibility** when prompted, or use the menu item *Grant Accessibility Permission…* and enable
-   AltTabGesture under System Settings → Privacy & Security → Accessibility.
+   AltTabGesture under System Settings → Privacy & Security → Accessibility. If it is already in the list but the
+   menu still says *Needs Accessibility permission*, select it, click **−**, then add it again with **+**.
 3. **Turn off the macOS gestures that conflict**:
    - System Settings → Trackpad → More Gestures: set *Swipe between full-screen apps*, *Mission Control* and
      *App Exposé* to off or to four fingers.
    - System Settings → Accessibility → Pointer Control → Trackpad Options: turn off three-finger drag.
    - System Settings → Trackpad → Point & Click: turn off three-finger *Look up & data detectors*.
-4. **Confirm AltTab's shortcut** is <kbd>⌥ Option</kbd> + <kbd>Tab</kbd>.
+4. **Try it:** click the hand icon and check that the top line says **Active**. Put three fingers on the
+   trackpad and swipe right. AltTab opens and moves to the next window; lift your fingers to switch.
 5. Optional: choose *Launch at Login* from the menu-bar item.
 
 > Rebuilding re-signs the app ad hoc, which changes its signature. macOS may treat the rebuilt app as a new
