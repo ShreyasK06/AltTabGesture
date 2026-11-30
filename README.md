@@ -98,8 +98,15 @@ The script builds a release binary, assembles `build/AltTabGesture.app`, signs i
    trackpad and swipe right. AltTab opens and moves to the next window; lift your fingers to switch.
 5. Optional: choose *Launch at Login* from the menu-bar item.
 
-> Rebuilding re-signs the app ad hoc, which changes its signature. macOS may treat the rebuilt app as a new
-> program, so you might have to remove and re-add AltTabGesture in Accessibility after each rebuild.
+> **Keeping the permission across rebuilds.** By default the app is signed ad hoc, which gives every build a new
+> identity, so macOS may treat a rebuilt app as a new program and you would have to remove and re-add it in
+> Accessibility each time. To avoid that, run `scripts/make-signing-identity.sh` once before building. It creates
+> a local self-signed code-signing certificate named "AltTabGesture Local Signing" in your login keychain
+> (macOS asks for your password to trust it), and `scripts/build-app.sh` then signs every build with it, so the
+> app keeps its identity and its Accessibility permission. Switching from ad-hoc to this certificate changes the
+> identity once, so re-add the app in Accessibility one last time. To remove the certificate, delete it in
+> Keychain Access. You can also set `SIGN_IDENTITY` to use a different identity.
+>
 > Blocking scroll events uses an event tap; if macOS asks for one more permission for it, grant it. Without it
 > the app still works, but scrolling behind the switcher is not blocked.
 
