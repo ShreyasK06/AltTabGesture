@@ -20,6 +20,16 @@ public final class GestureRecognizer {
     private var lastFrameTime: TimeInterval = 0
     private var lastSessionEnd: TimeInterval = -.infinity
 
+    /// Axis and direction of the last step in this session (nil before the first step), and the
+    /// furthest mean position reached in that direction since. Reversals are measured from the peak.
+    private enum Axis { case horizontal, vertical }
+    private var stepAxis: Axis?
+    private var stepSign: Float = 0
+    private var peak: Float = 0
+
+    /// Timestamp of the first frame of a 1-2 finger dip inside an active session.
+    private var dipStart: TimeInterval?
+
     // A touch episode is a maximal run of non-empty frames. A tap is only reported when the
     // episode ends (a frame with no fingers), so resting fingers can never form one.
     private var inEpisode = false
@@ -29,6 +39,7 @@ public final class GestureRecognizer {
     private var episodeBackwards = false
     private var episodeSessions = 0
     private var runIsTap = false
+    private var episodeResumedDip = false
 
     public init(config: GestureConfig = .init()) {
         self.config = config
@@ -45,11 +56,27 @@ public final class GestureRecognizer {
         }
         noteEpisodeFrame(count: count, time: frame.timestamp)
         guard count == 3 else {
-            if count > 3 { lastMoreTime = frame.timestamp }
-            return finish(at: frame.timestamp, canTap: count < 3)
+            if count > 3 {
+                lastMoreTime = frame.timestamp
+                return finish(at: frame.timestamp, canTap: false)
+            }
+            if active {
+                guard let start = dipStart else {
+                    dipStart = frame.timestamp
+                    return []
+                }
+                if frame.timestamp - start <= config.dipGraceTime { return [] }
+            }
+            return finish(at: frame.timestamp, canTap: true)
         }
         let mx = frame.points.reduce(0) { $0 + $1.x } / 3
         let my = frame.points.reduce(0) { $0 + $1.y } / 3
+
+        // A dip that outlasted the grace period ended the session; this frame starts settling anew.
+        var prefix: [GestureEvent] = []
+        if active, let start = dipStart, frame.timestamp - start > config.dipGraceTime {
+            prefix = finish(at: frame.timestamp, canTap: true)
+        }
 
         if settleCount == 0 && !active {
             startTime = frame.timestamp
@@ -70,31 +97,65 @@ public final class GestureRecognizer {
                 startY = my
                 maxTravel = 0
                 sawStep = false
+                stepAxis = nil
                 episodeSessions += 1
-                return [.began]
+                return prefix + [.began]
             }
+            return prefix
+        }
+
+        if dipStart != nil {
+            // Fingers came back within the grace period: carry on from the new position, no step.
+            dipStart = nil
+            episodeResumedDip = true
+            anchorX = mx
+            anchorY = my
+            peak = stepAxis == .vertical ? my : mx
             return []
         }
 
         maxTravel = max(maxTravel, abs(mx - startX), abs(my - startY))
         let dx = mx - anchorX
         let dy = my - anchorY
-        // The anchor does not move on frames that produce no step.
-        if abs(dx) >= config.stepThreshold, abs(dx) > config.verticalRatio * abs(dy) {
-            anchorX = mx
-            anchorY = my
-            sawStep = true
-            let forward = (dx > 0) != config.invertDirection
-            return [.step(forward ? .next : .previous)]
+        switch stepAxis {
+        case .horizontal: peak = stepSign > 0 ? max(peak, mx) : min(peak, mx)
+        case .vertical: peak = stepSign > 0 ? max(peak, my) : min(peak, my)
+        case nil: break
         }
+        // The anchor does not move on frames that produce no step. Continuing in the last direction
+        // is measured from the anchor; a reversal is measured from the peak reached since the step.
+        var hSign: Float = 0
+        if abs(dx) >= config.stepThreshold, abs(dx) > config.verticalRatio * abs(dy) {
+            hSign = dx > 0 ? 1 : -1
+        } else if stepAxis == .horizontal {
+            let retreat = (peak - mx) * stepSign
+            if retreat >= config.stepThreshold, retreat > config.verticalRatio * abs(dy) { hSign = -stepSign }
+        }
+        if hSign != 0 {
+            tookStep(.horizontal, sign: hSign, mx: mx, my: my)
+            return [.step((hSign > 0) != config.invertDirection ? .next : .previous)]
+        }
+        var vSign: Float = 0
         if abs(dy) >= config.verticalStepThreshold, abs(dy) > config.verticalRatio * abs(dx) {
-            anchorX = mx
-            anchorY = my
-            sawStep = true
-            let up = (dy > 0) != config.invertVertical
-            return [.step(up ? .up : .down)]
+            vSign = dy > 0 ? 1 : -1
+        } else if stepAxis == .vertical {
+            let retreat = (peak - my) * stepSign
+            if retreat >= config.verticalStepThreshold, retreat > config.verticalRatio * abs(dx) { vSign = -stepSign }
+        }
+        if vSign != 0 {
+            tookStep(.vertical, sign: vSign, mx: mx, my: my)
+            return [.step((vSign > 0) != config.invertVertical ? .up : .down)]
         }
         return []
+    }
+
+    private func tookStep(_ axis: Axis, sign: Float, mx: Float, my: Float) {
+        anchorX = mx
+        anchorY = my
+        sawStep = true
+        stepAxis = axis
+        stepSign = sign
+        peak = axis == .horizontal ? mx : my
     }
 
     public func reset() -> [GestureEvent] {
@@ -107,6 +168,7 @@ public final class GestureRecognizer {
     public func clearHistory() {
         lastMoreTime = -.infinity
         lastSessionEnd = -.infinity
+        dipStart = nil
         clearEpisode()
     }
 
@@ -116,6 +178,7 @@ public final class GestureRecognizer {
         episodeBackwards = false
         episodeSessions = 0
         runIsTap = false
+        episodeResumedDip = false
     }
 
     private func noteEpisodeFrame(count: Int, time: TimeInterval) {
@@ -127,6 +190,7 @@ public final class GestureRecognizer {
             episodeBackwards = false
             episodeSessions = 0
             runIsTap = false
+            episodeResumedDip = false
         } else if time < episodeLast {
             episodeBackwards = true
         }
@@ -136,8 +200,9 @@ public final class GestureRecognizer {
 
     private func episodeIsTap(endingAt time: TimeInterval) -> Bool {
         // A session still running at the empty frame ends in the same call; judge it first.
-        let pendingRun = active ? runQualifies(at: time) : runIsTap
+        let pendingRun = active ? runQualifies(at: dipStart ?? time) : runIsTap
         return inEpisode && pendingRun && episodeSessions == 1 && episodeMaxCount == 3
+            && !episodeResumedDip
             && !episodeBackwards && time >= episodeLast
             && episodeLast - episodeStart <= config.tapEpisodeMax
     }
@@ -153,11 +218,14 @@ public final class GestureRecognizer {
 
     private func finish(at time: TimeInterval, canTap: Bool) -> [GestureEvent] {
         let wasActive = active
+        // A session that dipped and never recovered effectively ended when the fingers first lifted.
+        let endTime = dipStart ?? time
         active = false
         settleCount = 0
+        dipStart = nil
         guard wasActive else { return [] }
-        runIsTap = canTap && runQualifies(at: time)
-        lastSessionEnd = time
+        runIsTap = canTap && runQualifies(at: endTime)
+        lastSessionEnd = endTime
         return [.ended]
     }
 }

@@ -99,4 +99,16 @@ import Testing
         #expect(config(["tapEpisodeMax": true]).tapEpisodeMax == 0.50)
         #expect(config([:]).tapEpisodeMax == 0.50)
     }
+
+    @Test func dipGraceTimeParsesAndFallsBack() {
+        #expect(GestureConfig().dipGraceTime == 0.12)
+        #expect(config(["dipGraceTime": 0.2]).dipGraceTime == 0.2)
+        #expect(config(["dipGraceTime": 1]).dipGraceTime == 1)
+        #expect(config(["dipGraceTime": -1.0]).dipGraceTime == 0.12)
+        #expect(config(["dipGraceTime": 0]).dipGraceTime == 0.12)
+        #expect(config(["dipGraceTime": Double.nan]).dipGraceTime == 0.12)
+        #expect(config(["dipGraceTime": true]).dipGraceTime == 0.12)
+        #expect(config(["dipGraceTime": "0.2"]).dipGraceTime == 0.12)
+        #expect(config([:]).dipGraceTime == 0.12)
+    }
 }

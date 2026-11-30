@@ -22,6 +22,8 @@ public struct GestureConfig: Sendable {
     public var tapIgnoreAfterSession: TimeInterval
     /// Longest whole touch episode (first finger down to last finger lift, in frame time) that can be a tap.
     public var tapEpisodeMax: TimeInterval
+    /// How long (frame time) an active session survives a drop to one or two fingers before it ends.
+    public var dipGraceTime: TimeInterval
 
     public init(
         stepThreshold: Float = 0.08,
@@ -35,7 +37,8 @@ public struct GestureConfig: Sendable {
         tapMaxDuration: TimeInterval = 0.30,
         tapMaxTravel: Float = 0.03,
         tapIgnoreAfterSession: TimeInterval = 0.4,
-        tapEpisodeMax: TimeInterval = 0.50
+        tapEpisodeMax: TimeInterval = 0.50,
+        dipGraceTime: TimeInterval = 0.12
     ) {
         self.stepThreshold = stepThreshold
         self.settleFrames = settleFrames
@@ -49,6 +52,7 @@ public struct GestureConfig: Sendable {
         self.tapMaxTravel = tapMaxTravel
         self.tapIgnoreAfterSession = tapIgnoreAfterSession
         self.tapEpisodeMax = tapEpisodeMax
+        self.dipGraceTime = dipGraceTime
     }
 
     /// Builds a config from user defaults; missing, invalid or non-positive values fall back to defaults.
@@ -70,6 +74,7 @@ public struct GestureConfig: Sendable {
         if let v = positiveDouble("tapMaxDuration") { c.tapMaxDuration = v }
         if let v = positiveDouble("tapMaxTravel") { c.tapMaxTravel = Float(v) }
         if let v = positiveDouble("tapEpisodeMax") { c.tapEpisodeMax = v }
+        if let v = positiveDouble("dipGraceTime") { c.dipGraceTime = v }
         return c
     }
 }

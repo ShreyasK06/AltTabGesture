@@ -134,6 +134,7 @@ defaults write com.local.alttabgesture invertVertical -bool true      # swap up 
 defaults write com.local.alttabgesture invertDirection -bool true     # flip swipe direction
 defaults write com.local.alttabgesture inactivityTimeout -float 10    # seconds without steps before release
 defaults write com.local.alttabgesture frameSilenceTimeout -float 2   # seconds without touch frames before release
+defaults write com.local.alttabgesture dipGraceTime -float 0.12        # seconds a drop to 1-2 fingers is tolerated mid-swipe
 ```
 
 To remove a setting: `defaults delete com.local.alttabgesture stepThreshold`.
@@ -201,6 +202,7 @@ to release it: press and release the physical <kbd>⌥ Option</kbd> key once.
 | macOS switches Spaces or opens Mission Control instead | Turn off the conflicting three-finger gestures (see Installation, step 3) |
 | Switcher commits after your fingers rest about 2 s | Frames may stop while fingers are perfectly still; raise `frameSilenceTimeout` |
 | Swipes feel too sensitive or too sluggish | Lower or raise `stepThreshold` |
+| Changing direction mid-swipe sometimes ignored | A reversal is now measured from the furthest point reached, and a brief drop to one or two fingers (up to `dipGraceTime`, default 0.12 s) no longer ends the swipe; raise `dipGraceTime` if your trackpad drops contacts for longer |
 | Left and right are reversed | Set `invertDirection` to `true` |
 | Up and down are reversed | Set `invertVertical` to `true` (check with `--log-touches`) |
 | *Needs Accessibility permission* after a rebuild | Remove AltTabGesture from the Accessibility list and add it again |
