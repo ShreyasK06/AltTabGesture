@@ -113,10 +113,11 @@ private func settled(_ r: GestureRecognizer, x: Float = 0.5, y: Float = 0.5) -> 
     }
 
     @Test func diagonalHorizontalDominantStepsOnlyHorizontal() {
-        // One step per frame: the 0.2 horizontal travel would otherwise (correctly) emit two steps.
-        let r = GestureRecognizer(config: GestureConfig(maxStepsPerFrame: 1))
+        let r = GestureRecognizer()
         _ = settled(r)
-        #expect(r.process(frame(3, x: 0.7, y: 0.63)) == [.step(.next)])
+        let out = r.process(frame(3, x: 0.7, y: 0.63))
+        #expect(!out.isEmpty)
+        #expect(out.allSatisfy { $0 == .step(.next) })
     }
 
     @Test func diagonalVerticalDominantStepsOnlyVertical() {
@@ -767,19 +768,20 @@ private func settled(_ r: GestureRecognizer, x: Float = 0.5, y: Float = 0.5) -> 
         #expect(r.process(frame(3, x: 0.70)) == [.step(.next), .step(.next)])
     }
 
-    @Test func fasterMotionEmitsThreeSteps() {
-        let r = session()
-        #expect(r.process(frame(3, x: 0.80)) == Array(repeating: .step(.next), count: 3))
+    // Exact binary fractions: threshold 0.125, a jump of exactly 3 thresholds (0.375).
+    @Test func exactlyThreeThresholdsEmitsThreeSteps() {
+        let r = session(GestureConfig(stepThreshold: 0.125))
+        #expect(r.process(frame(3, x: 0.875)) == Array(repeating: .step(.next), count: 3))
     }
 
-    @Test func hugeMotionIsCappedAtMax() {
-        let r = session()
-        #expect(r.process(frame(3, x: 1.0)) == Array(repeating: .step(.next), count: 3))
+    @Test func motionIsCappedAtMax() {
+        let r = session(GestureConfig(stepThreshold: 0.125, maxStepsPerFrame: 2))
+        #expect(r.process(frame(3, x: 0.875)) == Array(repeating: .step(.next), count: 2))
     }
 
     @Test func maxStepsOneRestoresSingleStep() {
         let r = session(GestureConfig(maxStepsPerFrame: 1))
-        #expect(r.process(frame(3, x: 0.80)) == [.step(.next)])
+        #expect(r.process(frame(3, x: 0.70)) == [.step(.next)])
     }
 
     @Test func leftMotionEmitsMultiplePrevious() {
@@ -790,10 +792,10 @@ private func settled(_ r: GestureRecognizer, x: Float = 0.5, y: Float = 0.5) -> 
     @Test func verticalMotionEmitsMultipleSteps() {
         let r = session()
         #expect(r.process(frame(3, y: 0.75)) == [.step(.up), .step(.up)])
-        let d = session()
-        #expect(d.process(frame(3, y: 0.0)) == Array(repeating: .step(.down), count: 3))
+        let d = session(GestureConfig(verticalStepThreshold: 0.125))
+        #expect(d.process(frame(3, y: 0.125)) == Array(repeating: .step(.down), count: 3))
         let one = session(GestureConfig(maxStepsPerFrame: 1))
-        #expect(one.process(frame(3, y: 0.9)) == [.step(.up)])
+        #expect(one.process(frame(3, y: 0.75)) == [.step(.up)])
     }
 
     @Test func anchorResetsAfterMultiStep() {
@@ -815,7 +817,24 @@ private func settled(_ r: GestureRecognizer, x: Float = 0.5, y: Float = 0.5) -> 
         let r = session()
         #expect(r.process(frame(3, x: 0.60)) == [.step(.next)])
         #expect(r.process(frame(3, x: 0.67)).isEmpty)
+        // Retreat 0.20: 1 + floor((0.20 - 0.10) / 0.08) = 2.
         #expect(r.process(frame(3, x: 0.47, y: 0.65)) == [.step(.previous), .step(.previous)])
+    }
+
+    @Test func reversalCountIgnoresTravelInTheOldDirection() {
+        // Peak 0.67 is 0.07 past the step point 0.60. Returning to 0.51 is only 0.09 past it, so one step.
+        let r = session()
+        #expect(r.process(frame(3, x: 0.60)) == [.step(.next)])
+        #expect(r.process(frame(3, x: 0.67)).isEmpty)
+        #expect(r.process(frame(3, x: 0.51, y: 0.65)) == [.step(.previous)])
+    }
+
+    @Test func reversalCountAddsOneStepPerExtraThreshold() {
+        // Exact floats: threshold 0.25, factor 1.5, retreat 0.9375 - 0.3125 = 0.625 = 1.5T + T -> 2 steps.
+        let r = session(GestureConfig(stepThreshold: 0.25, verticalStepThreshold: 0.25, reversalFactor: 1.5))
+        #expect(r.process(frame(3, x: 0.75)) == [.step(.next)])
+        #expect(r.process(frame(3, x: 0.9375)).isEmpty)
+        #expect(r.process(frame(3, x: 0.3125, y: 1.0)) == [.step(.previous), .step(.previous)])
     }
 
     @Test func reversalAtExactlyFactorTimesThresholdEmitsOne() {
@@ -836,7 +855,7 @@ private func settled(_ r: GestureRecognizer, x: Float = 0.5, y: Float = 0.5) -> 
     @Test func invertDirectionSwapsAllEvents() {
         let r = session(GestureConfig(invertDirection: true))
         #expect(r.process(frame(3, x: 0.70)) == [.step(.previous), .step(.previous)])
-        #expect(r.process(frame(3, x: 0.40)) == Array(repeating: .step(.next), count: 3))
+        #expect(r.process(frame(3, x: 0.50)) == [.step(.next), .step(.next)])
     }
 
     @Test func invertVerticalSwapsAllEvents() {
@@ -848,5 +867,87 @@ private func settled(_ r: GestureRecognizer, x: Float = 0.5, y: Float = 0.5) -> 
         let r = session()
         _ = r.process(frame(3, x: 0.70, t: 0.1))
         #expect(r.process(frame(0, t: 0.15)) == [.ended])
+    }
+}
+
+private func frameIds(_ ids: [Int], x: Float = 0.5, y: Float = 0.5, t: TimeInterval = 0) -> TouchFrame {
+    TouchFrame(timestamp: t, points: ids.map { TouchPoint(id: $0, x: x, y: y) })
+}
+
+@Suite struct JumpGuardTests {
+    private func session(_ config: GestureConfig = .init()) -> GestureRecognizer {
+        let r = GestureRecognizer(config: config)
+        for _ in 0..<config.settleFrames { _ = r.process(frameIds([0, 1, 2])) }
+        return r
+    }
+
+    @Test func idSwapWithLargeJumpReanchorsWithoutStep() {
+        let r = session()
+        #expect(r.process(frameIds([0, 1, 5], x: 0.7)).isEmpty)
+        #expect(r.jumpGuardCount == 1)
+        // Direction logic works from the new anchor.
+        #expect(r.process(frameIds([0, 1, 5], x: 0.79)) == [.step(.next)])
+    }
+
+    @Test func idSwapWithoutJumpAlsoReanchors() {
+        let r = session()
+        #expect(r.process(frameIds([0, 1, 5], x: 0.52)).isEmpty)
+        #expect(r.jumpGuardCount == 1)
+    }
+
+    @Test func jumpOfExactlyThreeThresholdsIsAllowed() {
+        let r = session(GestureConfig(stepThreshold: 0.125))
+        #expect(r.process(frameIds([0, 1, 2], x: 0.875)).count == 3)
+        #expect(r.jumpGuardCount == 0)
+    }
+
+    @Test func jumpJustOverThreeThresholdsReanchors() {
+        let r = session(GestureConfig(stepThreshold: 0.125))
+        #expect(r.process(frameIds([0, 1, 2], x: 0.876)).isEmpty)
+        #expect(r.jumpGuardCount == 1)
+    }
+
+    @Test func verticalJumpOverThreeThresholdsReanchors() {
+        let r = session(GestureConfig(verticalStepThreshold: 0.125))
+        #expect(r.process(frameIds([0, 1, 2], y: 0.876)).isEmpty)
+        #expect(r.jumpGuardCount == 1)
+        #expect(r.process(frameIds([0, 1, 2], y: 0.876 + 0.13)) == [.step(.up)])
+    }
+
+    @Test func legitimateFastMoveWithSameIdsStillEmitsTwoSteps() {
+        let r = session()
+        #expect(r.process(frameIds([0, 1, 2], x: 0.70)) == [.step(.next), .step(.next)])
+        #expect(r.jumpGuardCount == 0)
+    }
+
+    @Test func guardClearsStepDirectionState() {
+        let r = session()
+        #expect(r.process(frameIds([0, 1, 2], x: 0.6)) == [.step(.next)])
+        // After the re-anchor a retreat measured from the old peak must not fire a reversal.
+        #expect(r.process(frameIds([0, 1, 7], x: 0.9)).isEmpty)
+        #expect(r.process(frameIds([0, 1, 7], x: 0.85)).isEmpty)
+    }
+
+    @Test func episodeWithReanchorNeverTaps() {
+        let r = session()
+        _ = r.process(frameIds([0, 1, 5], x: 0.5, t: 0.05))
+        #expect(r.jumpGuardCount == 1)
+        #expect(r.process(frameIds([], t: 0.1)) == [.ended])
+    }
+
+    @Test func beganFrameDoesNotCountAsJump() {
+        let r = GestureRecognizer()
+        _ = r.process(frameIds([0, 1, 2]))
+        _ = r.process(frameIds([0, 1, 2]))
+        #expect(r.process(frameIds([0, 1, 9], x: 0.9)) == [.began])
+        #expect(r.jumpGuardCount == 0)
+    }
+
+    @Test func previousFrameIsForgottenAcrossADip() {
+        let r = session()
+        _ = r.process(frameIds([0, 1], t: 0.01))
+        // Fingers return with a different id set after a dip: handled by the dip-resume path, not the guard.
+        #expect(r.process(frameIds([0, 1, 8], x: 0.9, t: 0.02)).isEmpty)
+        #expect(r.jumpGuardCount == 0)
     }
 }

@@ -115,7 +115,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let sumY = frame.points.reduce(Float(0)) { $0 + $1.y }
         recorder.recordFrame(now: now, count: n, meanX: n > 0 ? sumX / Float(n) : 0,
                              meanY: n > 0 ? sumY / Float(n) : 0, deviceTimestamp: frame.timestamp)
-        for event in recognizer.process(frame) {
+        let jumpsBefore = recognizer.jumpGuardCount
+        let events = recognizer.process(frame)
+        if recognizer.jumpGuardCount != jumpsBefore {
+            recorder.recordAction("jump guard re-anchor", now: now)
+        }
+        for event in events {
             recorder.recordEvent(event, now: now)
             driver.handle(event, now: now)
             if event == .tap { handleTap(now: now) }
@@ -163,7 +168,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// stopped arriving (the gate would otherwise stay stuck on its last 3+ count).
     private func timeoutTick() {
         let now = ProcessInfo.processInfo.systemUptime
-        driver.checkTimeout(now: now)
+        if driver.checkTimeout(now: now) {
+            recorder.recordAction("release: timeout", now: now)
+        }
         if transientStatus != nil, now >= transientStatusExpiry {
             transientStatus = nil
             updateMenu()
@@ -373,6 +380,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func saveDiagnosticLog() {
         let now = ProcessInfo.processInfo.systemUptime
+        recorder.recordAction("save requested", now: now)
         let stamp = DateFormatter()
         stamp.locale = Locale(identifier: "en_US_POSIX")
         stamp.dateFormat = "yyyyMMdd-HHmmss"
@@ -409,7 +417,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         invertVertical=\(c.invertVertical) tapMaxDuration=\(c.tapMaxDuration) tapMaxTravel=\(c.tapMaxTravel) \
         tapIgnoreAfterSession=\(c.tapIgnoreAfterSession) tapEpisodeMax=\(c.tapEpisodeMax) \
         dipGraceTime=\(c.dipGraceTime) reversalFactor=\(c.reversalFactor) maxStepsPerFrame=\(c.maxStepsPerFrame)
-        Contents: finger counts and mean positions, gesture decisions and keys posted by this app only.
+        Contents: finger counts and mean positions, gesture decisions and key posts attempted by this app (before the permission check) only.
         """
     }
 

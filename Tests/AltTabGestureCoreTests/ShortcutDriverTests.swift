@@ -39,6 +39,26 @@ final class FakePoster: KeyPoster {
         #expect(p.calls == [.modifier(true), .tab(shift: false), .tab(shift: false), .tab(shift: false)])
     }
 
+    @Test func checkTimeoutReportsWhetherItReleasedOption() {
+        let p = FakePoster()
+        let d = ShortcutDriver(poster: p, config: quiet(10))
+        #expect(d.checkTimeout(now: 0) == false)
+        d.handle(.began, now: 0)
+        d.handle(.step(.next), now: 1)
+        #expect(d.checkTimeout(now: 5) == false)
+        #expect(d.checkTimeout(now: 20) == true)
+        #expect(p.calls.last == .modifier(false))
+        #expect(d.checkTimeout(now: 30) == false)
+    }
+
+    @Test func checkTimeoutReturnsFalseWhenOnlyArmed() {
+        let p = FakePoster()
+        let d = ShortcutDriver(poster: p, config: quiet(10))
+        d.handle(.began, now: 0)
+        #expect(d.checkTimeout(now: 20) == false)
+        #expect(p.calls.isEmpty)
+    }
+
     @Test func beganAlonePostsNothing() {
         let p = FakePoster()
         let d = ShortcutDriver(poster: p)

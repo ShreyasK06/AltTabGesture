@@ -48,12 +48,17 @@ public final class ShortcutDriver {
         lastFrame = now
     }
 
-    public func checkTimeout(now: TimeInterval) {
-        guard armed || pressed else { return }
+    /// Releases on inactivity or frame silence. Returns true when Option was actually released.
+    @discardableResult
+    public func checkTimeout(now: TimeInterval) -> Bool {
+        guard armed || pressed else { return false }
         if now - lastActivity > config.inactivityTimeout
             || now - lastFrame > config.frameSilenceTimeout {
+            let wasPressed = pressed
             release()
+            return wasPressed
         }
+        return false
     }
 
     public func forceRelease() {

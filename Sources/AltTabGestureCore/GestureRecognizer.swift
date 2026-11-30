@@ -30,6 +30,13 @@ public final class GestureRecognizer {
     /// Timestamp of the first frame of a 1-2 finger dip inside an active session.
     private var dipStart: TimeInterval?
 
+    /// Number of jump-guard re-anchors so far (a contact swap or an implausible one-frame jump).
+    public private(set) var jumpGuardCount = 0
+    /// Contact ids and mean of the previous three-finger frame of the active session (nil outside one).
+    private var prevIds: Set<Int>?
+    private var prevMeanX: Float = 0
+    private var prevMeanY: Float = 0
+
     // A touch episode is a maximal run of non-empty frames. A tap is only reported when the
     // episode ends (a frame with no fingers), so resting fingers can never form one.
     private var inEpisode = false
@@ -63,6 +70,7 @@ public final class GestureRecognizer {
             if active {
                 guard let start = dipStart else {
                     dipStart = frame.timestamp
+                    prevIds = nil
                     return []
                 }
                 let elapsed = frame.timestamp - start
@@ -104,6 +112,9 @@ public final class GestureRecognizer {
                 maxTravel = 0
                 sawStep = false
                 stepAxis = nil
+                prevIds = Set(frame.points.map(\.id))
+                prevMeanX = mx
+                prevMeanY = my
                 episodeSessions += 1
                 return prefix + [.began]
             }
@@ -118,8 +129,34 @@ public final class GestureRecognizer {
             anchorX = mx
             anchorY = my
             peak = stepAxis == .vertical ? my : mx
+            prevIds = Set(frame.points.map(\.id))
+            prevMeanX = mx
+            prevMeanY = my
             return []
         }
+
+        // A contact swap or an implausible one-frame jump (palm, thumb) must not cost steps: re-anchor
+        // like a dip resume. Such an episode can never be a tap.
+        let ids = Set(frame.points.map(\.id))
+        if let previous = prevIds,
+           ids != previous
+            || abs(mx - prevMeanX) > 3 * config.stepThreshold
+            || abs(my - prevMeanY) > 3 * config.verticalStepThreshold {
+            jumpGuardCount += 1
+            episodeResumedDip = true
+            anchorX = mx
+            anchorY = my
+            peak = mx
+            stepAxis = nil
+            stepSign = 0
+            prevIds = ids
+            prevMeanX = mx
+            prevMeanY = my
+            return []
+        }
+        prevIds = ids
+        prevMeanX = mx
+        prevMeanY = my
 
         maxTravel = max(maxTravel, abs(mx - startX), abs(my - startY))
         let dx = mx - anchorX
@@ -138,7 +175,11 @@ public final class GestureRecognizer {
             hDistance = abs(dx)
         } else if stepAxis == .horizontal {
             let retreat = (peak - mx) * stepSign
-            if retreat >= config.reversalFactor * config.stepThreshold, retreat > config.verticalRatio * abs(dy) { hSign = -stepSign; hDistance = retreat }
+            if retreat >= config.reversalFactor * config.stepThreshold, retreat > config.verticalRatio * abs(dy) {
+                hSign = -stepSign
+                // Only the travel beyond the reversal margin counts as extra steps.
+                hDistance = retreat - (config.reversalFactor - 1) * config.stepThreshold
+            }
         }
         if hSign != 0 {
             tookStep(.horizontal, sign: hSign, mx: mx, my: my)
@@ -152,7 +193,10 @@ public final class GestureRecognizer {
             vDistance = abs(dy)
         } else if stepAxis == .vertical {
             let retreat = (peak - my) * stepSign
-            if retreat >= config.reversalFactor * config.verticalStepThreshold, retreat > config.verticalRatio * abs(dx) { vSign = -stepSign; vDistance = retreat }
+            if retreat >= config.reversalFactor * config.verticalStepThreshold, retreat > config.verticalRatio * abs(dx) {
+                vSign = -stepSign
+                vDistance = retreat - (config.reversalFactor - 1) * config.verticalStepThreshold
+            }
         }
         if vSign != 0 {
             tookStep(.vertical, sign: vSign, mx: mx, my: my)
@@ -200,6 +244,7 @@ public final class GestureRecognizer {
         lastMoreTime = -.infinity
         lastSessionEnd = -.infinity
         dipStart = nil
+        prevIds = nil
         clearEpisode()
     }
 
@@ -254,6 +299,7 @@ public final class GestureRecognizer {
         active = false
         settleCount = 0
         dipStart = nil
+        prevIds = nil
         guard wasActive else { return [] }
         runIsTap = canTap && runQualifies(at: endTime)
         lastSessionEnd = endTime
