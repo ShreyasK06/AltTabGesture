@@ -41,8 +41,9 @@ private final class ActiveBox: @unchecked Sendable {
 }
 private let activeBox = ActiveBox()
 
-private let contactCallback: MTContactCallback = { _, touches, count, timestamp, _ in
+private let contactCallback: MTContactCallback = { device, touches, count, timestamp, _ in
     guard let touches, count >= 0, let source = activeBox.get() else { return 0 }
+    guard source.accept(device: device, touchCount: Int(count)) else { return 0 }
     var points: [TouchPoint] = []
     points.reserveCapacity(Int(count))
     for i in 0..<Int(count) {
@@ -64,8 +65,26 @@ public final class MultitouchTouchSource: TouchSource, @unchecked Sendable {
     private var unregister: RegisterFn?
     private var stopDevice: StopFn?
     private var deviceList: Unmanaged<CFArray>?
+    private let arbiterLock = NSLock()
+    private var arbiter = DeviceArbiter()
+    private var createList: CreateListFn?
 
     public init() {}
+
+    /// Single-device filter: callbacks may arrive concurrently from several devices.
+    fileprivate func accept(device: UnsafeMutableRawPointer?, touchCount: Int) -> Bool {
+        let id = device.map { Int(bitPattern: $0) } ?? 0
+        arbiterLock.lock(); defer { arbiterLock.unlock() }
+        return arbiter.accept(deviceID: id, touchCount: touchCount)
+    }
+
+    /// Number of multitouch devices currently present, or nil if not running.
+    public func deviceCount() -> Int? {
+        guard handle != nil, let createList else { return nil }
+        guard let list = createList() else { return 0 }
+        defer { list.release() }
+        return CFArrayGetCount(list.takeUnretainedValue())
+    }
 
     public static func isAvailable() -> Bool {
         guard let h = dlopen(frameworkPath, RTLD_LAZY) else { return false }
@@ -104,6 +123,7 @@ public final class MultitouchTouchSource: TouchSource, @unchecked Sendable {
         for i in 0..<count {
             if let d = CFArrayGetValueAtIndex(array, i) { devs.append(UnsafeMutableRawPointer(mutating: d)) }
         }
+        arbiterLock.lock(); arbiter.reset(); arbiterLock.unlock()
         activeBox.set(self)
         for d in devs {
             register(d, contactCallback)
@@ -113,6 +133,7 @@ public final class MultitouchTouchSource: TouchSource, @unchecked Sendable {
         devices = devs
         deviceList = list  // keep devices alive until stop()
         unregister = unreg
+        createList = create
         stopDevice = stopFn
     }
 
@@ -128,6 +149,7 @@ public final class MultitouchTouchSource: TouchSource, @unchecked Sendable {
         deviceList = nil
         unregister = nil
         stopDevice = nil
+        createList = nil
         handle = nil
         dlclose(h)
         let final = TouchFrame(timestamp: ProcessInfo.processInfo.systemUptime, points: [])

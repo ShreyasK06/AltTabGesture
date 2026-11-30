@@ -13,6 +13,9 @@ to step through windows; lifting your fingers releases Option and commits the se
    System Settings > Privacy & Security > Accessibility.
 3. Turn off macOS three-finger swipe gestures: System Settings > Trackpad > More Gestures
    (set Swipe between full-screen apps / Mission Control / App Exposé to off or four fingers).
+   Also turn off three-finger drag (System Settings > Accessibility > Pointer Control > Trackpad Options >
+   "Use trackpad for dragging" with three-finger drag) and the three-finger tap Look Up & data detectors
+   (System Settings > Trackpad > Point & Click), since they conflict with this gesture.
 4. In AltTab, confirm the shortcut is Option + Tab.
 5. Optional: "Launch at Login" from the menu bar item.
 
@@ -27,10 +30,33 @@ swiping right increases `meanX`.
 
 ## Troubleshooting
 
-- Option seems stuck: press and release Option once. The app also releases it on quit, SIGTERM/SIGINT,
-  sleep, permission loss, and after a 1 second timeout without frames.
+- Option seems stuck: press and release the physical Option key once. The app releases it on quit,
+  SIGTERM/SIGINT, sleep, permission loss, and via two timeouts (checked once per second): a 2 second
+  frame-silence timeout (no touch frames while a swipe is in progress) and a 10 second inactivity
+  timeout (no steps). If the app is force-quit, crashes, or the main thread hangs while Option is held,
+  Option can stay stuck: press and release the physical Option key once.
+- Switcher commits when your fingers rest for about 2 seconds: the touch source may not send frames
+  while fingers are perfectly still. Raise `frameSilenceTimeout` (see Configuration).
+- After wake or when a trackpad/mouse connects or disconnects, the app restarts its touch source
+  automatically (within a few seconds).
 - Status says "Needs Accessibility permission": use the menu item to open the settings pane and re-grant.
 - Status says trackpad access failed: it retries every 3 seconds (e.g. when a trackpad connects later).
+
+## Configuration
+
+Optional tuning via `defaults`; relaunch the app after changing a value. Missing, invalid or
+non-positive values fall back to the defaults.
+
+```
+defaults write com.local.alttabgesture stepThreshold -float 0.06      # travel per step (default 0.08)
+defaults write com.local.alttabgesture settleFrames -int 3            # frames before a swipe starts
+defaults write com.local.alttabgesture invertDirection -bool true     # flip swipe direction
+defaults write com.local.alttabgesture inactivityTimeout -float 10    # seconds without steps
+defaults write com.local.alttabgesture frameSilenceTimeout -float 2   # seconds without touch frames
+```
+
+Only one touch device is used at a time (the first to report touches), so a resting Magic Mouse
+does not trigger the gesture.
 
 ## Caveat
 

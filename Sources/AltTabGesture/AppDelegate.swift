@@ -7,10 +7,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private static let enabledKey = "enabled"
     private static let promptedKey = "didPromptAccessibility"
 
-    private let recognizer = GestureRecognizer()
+    private static let config = GestureConfig.fromDefaults { UserDefaults.standard.object(forKey: $0) }
+    private let recognizer = GestureRecognizer(config: AppDelegate.config)
     private let driver = ShortcutDriver(poster: PermissionGatedKeyPoster(
         inner: CGEventKeyPoster(),
-        isTrusted: { CGEventKeyPoster.hasAccessibilityPermission(prompt: false) }))
+        isTrusted: { CGEventKeyPoster.hasAccessibilityPermission(prompt: false) }),
+        config: AppDelegate.config)
     private let source = MultitouchTouchSource()
 
     private var statusItem: NSStatusItem!
@@ -25,6 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var enabled = true
     private var trusted = false
     private var sourceRunning = false
+    private var knownDeviceCount: Int?
     private var sourceError: String?
     private var loginError: String?
 
@@ -62,6 +65,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.releaseEverything() }
         }
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+                MainActor.assumeIsolated { self?.restartSource() }
+            }
+        }
 
         apply()
     }
@@ -81,7 +90,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func handleFrame(_ frame: TouchFrame) {
         guard enabled, trusted else { return }
         let now = ProcessInfo.processInfo.systemUptime
+        driver.noteFrame(now: now)
         for event in recognizer.process(frame) { driver.handle(event, now: now) }
+    }
+
+    /// Release everything, stop the touch source and let apply() start it again
+    /// (after wake or a device-list change).
+    private func restartSource() {
+        releaseEverything()
+        if sourceRunning { source.stop(); sourceRunning = false }
+        releaseEverything()
+        sourceError = nil
+        knownDeviceCount = nil
+        apply()
     }
 
     /// Reset recognizer (feeding .ended to driver) and force the modifier up.
@@ -114,6 +135,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if enabled && trusted && !sourceRunning && sourceError != nil {
             sourceError = nil
             apply()
+        }
+        if sourceRunning, let count = source.deviceCount() {
+            if let known = knownDeviceCount, known != count {
+                restartSource()
+            } else {
+                knownDeviceCount = count
+            }
         }
     }
 
