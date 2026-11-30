@@ -32,6 +32,7 @@ public final class GestureRecognizer {
 
         let dx = mx - anchorX
         let dy = my - anchorY
+        // The anchor deliberately does not move on vertical-dominant frames.
         guard abs(dx) >= config.stepThreshold, abs(dx) > config.verticalRatio * abs(dy) else {
             return []
         }

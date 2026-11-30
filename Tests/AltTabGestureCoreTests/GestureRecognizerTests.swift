@@ -57,12 +57,45 @@ private func settled(_ r: GestureRecognizer, x: Float = 0.5, y: Float = 0.5) -> 
             #expect(r.process(frame(3)).isEmpty)
         }
         #expect(r.process(frame(2)).isEmpty)
+        // Settle counter must have been zeroed: a partial run must not begin.
+        for _ in 0..<(GestureConfig().settleFrames - 1) {
+            #expect(r.process(frame(3)).isEmpty)
+        }
+        #expect(r.process(frame(3)) == [.began])
+    }
+
+    @Test func newSessionAfterEndedNeedsFullSettle() {
+        let r = GestureRecognizer()
+        _ = settled(r)
+        #expect(r.process(frame(2)) == [.ended])
+        for _ in 0..<(GestureConfig().settleFrames - 1) {
+            #expect(r.process(frame(3)).isEmpty)
+        }
+        #expect(r.process(frame(3)) == [.began])
     }
 
     @Test func verticalDominantMovementIgnored() {
         let r = GestureRecognizer()
         _ = settled(r)
         #expect(r.process(frame(3, x: 0.6, y: 0.8)).isEmpty)
+        #expect(r.process(frame(3, x: 0.6, y: 0.2)).isEmpty)
+        // Anchor stayed at (0.5, 0.5): a pure horizontal move from it steps.
+        #expect(r.process(frame(3, x: 0.59, y: 0.5)) == [.step(.next)])
+        // Vertical-dominant after a step is also ignored and leaves the anchor.
+        #expect(r.process(frame(3, x: 0.70, y: 0.9)).isEmpty)
+        #expect(r.process(frame(3, x: 0.68, y: 0.5)) == [.step(.next)])
+    }
+
+    @Test func dxEqualToThresholdSteps() {
+        let r = GestureRecognizer(config: GestureConfig(stepThreshold: 0.25))
+        _ = settled(r, x: 0.25, y: 0.5)
+        #expect(r.process(frame(3, x: 0.5, y: 0.5)) == [.step(.next)])
+    }
+
+    @Test func dxEqualToVerticalRatioTimesDyDoesNotStep() {
+        let r = GestureRecognizer(config: GestureConfig(stepThreshold: 0.25))
+        _ = settled(r, x: 0.25, y: 0.25)
+        #expect(r.process(frame(3, x: 0.5, y: 0.5)).isEmpty)
     }
 
     @Test func invertDirectionSwapsSteps() {
