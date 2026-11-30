@@ -226,6 +226,7 @@ private func settled(_ r: GestureRecognizer, x: Float = 0.5, y: Float = 0.5) -> 
         _ = r.process(frame(3, y: 0.54, t: 0.1))
         #expect(r.process(frame(2, t: 0.2)).isEmpty)
         #expect(r.process(frame(2, t: 0.35)) == [.ended])
+        #expect(!r.process(frame(0, t: 0.4)).contains(.tap))
     }
 
     @Test func sessionWithStepIsNotATap() {
@@ -234,6 +235,7 @@ private func settled(_ r: GestureRecognizer, x: Float = 0.5, y: Float = 0.5) -> 
         #expect(r.process(frame(3, x: 0.59, t: 0.1)) == [.step(.next)])
         #expect(r.process(frame(2, x: 0.59, t: 0.15)).isEmpty)
         #expect(r.process(frame(2, x: 0.59, t: 0.3)) == [.ended])
+        #expect(!r.process(frame(0, t: 0.35)).contains(.tap))
     }
 
     @Test func fourFingersDuringSessionIsNotATap() {
@@ -455,8 +457,8 @@ private func settled(_ r: GestureRecognizer, x: Float = 0.5, y: Float = 0.5) -> 
         _ = settled(r)
         #expect(r.process(frame(3, x: 0.59)) == [.step(.next)])
         #expect(r.process(frame(3, x: 0.65)).isEmpty)
-        // Net displacement from the anchor is only -0.03, but the retreat from the peak is 0.09.
-        #expect(r.process(frame(3, x: 0.56)) == [.step(.previous)])
+        // Net displacement from the anchor is only -0.05, but the retreat from the peak is 0.11 (>= 1.25 * 0.08).
+        #expect(r.process(frame(3, x: 0.54)) == [.step(.previous)])
     }
 
     @Test func verticalOvershootThenReverseSteps() {
@@ -464,7 +466,7 @@ private func settled(_ r: GestureRecognizer, x: Float = 0.5, y: Float = 0.5) -> 
         _ = settled(r)
         #expect(r.process(frame(3, y: 0.63)) == [.step(.up)])
         #expect(r.process(frame(3, y: 0.70)).isEmpty)
-        #expect(r.process(frame(3, y: 0.57)) == [.step(.down)])
+        #expect(r.process(frame(3, y: 0.54)) == [.step(.down)])
     }
 
     @Test func forwardStepStillWorksAfterOvershoot() {
@@ -480,7 +482,7 @@ private func settled(_ r: GestureRecognizer, x: Float = 0.5, y: Float = 0.5) -> 
         _ = settled(r)
         #expect(r.process(frame(3, x: 0.59)) == [.step(.next)])
         #expect(r.process(frame(3, x: 0.65)).isEmpty)
-        #expect(r.process(frame(3, x: 0.56)) == [.step(.previous)])
+        #expect(r.process(frame(3, x: 0.54)) == [.step(.previous)])
         #expect(r.process(frame(3, x: 0.66)) == [.step(.next)])
     }
 
@@ -489,39 +491,64 @@ private func settled(_ r: GestureRecognizer, x: Float = 0.5, y: Float = 0.5) -> 
         _ = settled(r)
         #expect(r.process(frame(3, x: 0.59)) == [.step(.next)])
         #expect(r.process(frame(3, x: 0.65)).isEmpty)
-        #expect(r.process(frame(3, x: 0.58)).isEmpty)
+        #expect(r.process(frame(3, x: 0.56)).isEmpty)
     }
 
     @Test func diagonalRetreatWhereOtherAxisDominatesEmitsNoHorizontalStep() {
-        let r = GestureRecognizer()
+        let r = GestureRecognizer(config: GestureConfig(verticalStepThreshold: 0.5))
         _ = settled(r)
         #expect(r.process(frame(3, x: 0.59)) == [.step(.next)])
         #expect(r.process(frame(3, x: 0.65)).isEmpty)
-        // Retreat 0.10 from the peak, but the vertical move (0.11) dominates and is below its own threshold.
-        #expect(r.process(frame(3, x: 0.55, y: 0.61)).isEmpty)
+        // Retreat 0.12 from the peak, but the vertical move (0.2) dominates and is below its own threshold.
+        #expect(r.process(frame(3, x: 0.53, y: 0.70)).isEmpty)
     }
 
     @Test func reversalBoundaryHorizontalExactFloats() {
-        let cfg = GestureConfig(stepThreshold: 0.25)
+        let cfg = GestureConfig(stepThreshold: 0.25, reversalFactor: 1.5)
         let r = GestureRecognizer(config: cfg)
         _ = settled(r, x: 0.25, y: 0.5)
         #expect(r.process(frame(3, x: 0.5, y: 0.5)) == [.step(.next)])
-        #expect(r.process(frame(3, x: 0.625, y: 0.5)).isEmpty)
-        #expect(r.process(frame(3, x: 0.375, y: 0.5)) == [.step(.previous)])
+        #expect(r.process(frame(3, x: 0.6875, y: 0.5)).isEmpty)
+        // Retreat exactly 1.5 * 0.25 = 0.375 from the peak.
+        #expect(r.process(frame(3, x: 0.3125, y: 0.5)) == [.step(.previous)])
         let r2 = GestureRecognizer(config: cfg)
         _ = settled(r2, x: 0.25, y: 0.5)
         _ = r2.process(frame(3, x: 0.5, y: 0.5))
-        _ = r2.process(frame(3, x: 0.625, y: 0.5))
-        #expect(r2.process(frame(3, x: 0.376, y: 0.5)).isEmpty)
+        _ = r2.process(frame(3, x: 0.6875, y: 0.5))
+        #expect(r2.process(frame(3, x: 0.3126, y: 0.5)).isEmpty)
     }
 
     @Test func reversalBoundaryVerticalExactFloats() {
-        let cfg = GestureConfig(verticalStepThreshold: 0.25)
+        let cfg = GestureConfig(verticalStepThreshold: 0.25, reversalFactor: 1.5)
         let r = GestureRecognizer(config: cfg)
         _ = settled(r, x: 0.5, y: 0.25)
         #expect(r.process(frame(3, x: 0.5, y: 0.5)) == [.step(.up)])
-        #expect(r.process(frame(3, x: 0.5, y: 0.625)).isEmpty)
-        #expect(r.process(frame(3, x: 0.5, y: 0.375)) == [.step(.down)])
+        #expect(r.process(frame(3, x: 0.5, y: 0.6875)).isEmpty)
+        #expect(r.process(frame(3, x: 0.5, y: 0.3125)) == [.step(.down)])
+        let r2 = GestureRecognizer(config: cfg)
+        _ = settled(r2, x: 0.5, y: 0.25)
+        _ = r2.process(frame(3, x: 0.5, y: 0.5))
+        _ = r2.process(frame(3, x: 0.5, y: 0.6875))
+        #expect(r2.process(frame(3, x: 0.5, y: 0.3126)).isEmpty)
+    }
+
+    @Test func driftThenRelaxEmitsNothing() {
+        let r = GestureRecognizer()
+        _ = settled(r)
+        #expect(r.process(frame(3, x: 0.59)) == [.step(.next)])
+        #expect(r.process(frame(3, x: 0.66)).isEmpty)
+        // Fingers relax back by exactly one forward threshold: below the 1.25x reversal threshold.
+        #expect(r.process(frame(3, x: 0.58)).isEmpty)
+    }
+
+    @Test func verticalReversalAfterHorizontalStepAndBack() {
+        let r = GestureRecognizer()
+        _ = settled(r)
+        #expect(r.process(frame(3, x: 0.59)) == [.step(.next)])
+        #expect(r.process(frame(3, x: 0.59, y: 0.63)) == [.step(.up)])
+        #expect(r.process(frame(3, x: 0.59, y: 0.70)).isEmpty)
+        #expect(r.process(frame(3, x: 0.59, y: 0.54)) == [.step(.down)])
+        #expect(r.process(frame(3, x: 0.50, y: 0.54)) == [.step(.previous)])
     }
 
     @Test func invertDirectionWithReversal() {
@@ -529,7 +556,7 @@ private func settled(_ r: GestureRecognizer, x: Float = 0.5, y: Float = 0.5) -> 
         _ = settled(r)
         #expect(r.process(frame(3, x: 0.59)) == [.step(.previous)])
         #expect(r.process(frame(3, x: 0.65)).isEmpty)
-        #expect(r.process(frame(3, x: 0.56)) == [.step(.next)])
+        #expect(r.process(frame(3, x: 0.54)) == [.step(.next)])
     }
 
     // MARK: finger-count dips
@@ -583,7 +610,7 @@ private func settled(_ r: GestureRecognizer, x: Float = 0.5, y: Float = 0.5) -> 
         #expect(r.process(frame(3, x: 0.65, t: 0.04)).isEmpty)
         #expect(r.process(frame(1, x: 0.65, t: 0.05)).isEmpty)
         #expect(r.process(frame(3, x: 0.65, t: 0.08)).isEmpty)
-        #expect(r.process(frame(3, x: 0.56, t: 0.10)) == [.step(.previous)])
+        #expect(r.process(frame(3, x: 0.54, t: 0.10)) == [.step(.previous)])
     }
 
     @Test func zeroFingersDuringDipEndsImmediately() {
@@ -660,5 +687,69 @@ private func settled(_ r: GestureRecognizer, x: Float = 0.5, y: Float = 0.5) -> 
         #expect(r.process(frame(3, t: 0.06)).isEmpty)
         #expect(r.process(frame(3, t: 0.08)).isEmpty)
         #expect(r.process(frame(3, t: 0.1)) == [.began])
+    }
+
+    // MARK: dip expiry
+
+    @Test func backwardsTimestampInsideDipEndsWithoutTap() {
+        let r = GestureRecognizer()
+        _ = settled(r)
+        #expect(r.process(frame(2, t: 0.1)).isEmpty)
+        #expect(r.process(frame(1, t: 0.05)) == [.ended])
+        #expect(!r.process(frame(0, t: 0.2)).contains(.tap))
+    }
+
+    @Test func backwardsTimestampOnResumeFrameEndsThenSettles() {
+        let r = GestureRecognizer()
+        _ = settled(r)
+        #expect(r.process(frame(2, t: 0.1)).isEmpty)
+        #expect(r.process(frame(3, t: 0.05)) == [.ended])
+    }
+
+    @Test func frozenTimestampsStayInsideGrace() {
+        let r = GestureRecognizer()
+        _ = settled(r)
+        #expect(r.process(frame(2, t: 0.1)).isEmpty)
+        #expect(r.process(frame(2, t: 0.1)).isEmpty)
+        #expect(r.isInDip)
+    }
+
+    @Test func expireDipEndsOnceWithoutTap() {
+        let r = GestureRecognizer()
+        _ = settled(r)
+        #expect(!r.isInDip)
+        #expect(r.process(frame(2, t: 0.05)).isEmpty)
+        #expect(r.isInDip)
+        #expect(r.expireDip() == [.ended])
+        #expect(!r.isInDip)
+        #expect(r.expireDip().isEmpty)
+        #expect(!r.process(frame(0, t: 0.07)).contains(.tap))
+    }
+
+    @Test func expireDipIsNoOpWhenNotInDip() {
+        let r = GestureRecognizer()
+        #expect(r.expireDip().isEmpty)
+        _ = settled(r)
+        #expect(r.expireDip().isEmpty)
+        // The session is untouched.
+        #expect(r.process(frame(3, x: 0.59)) == [.step(.next)])
+    }
+
+    @Test func afterExpireDipANewRunMustSettle() {
+        let r = GestureRecognizer()
+        _ = settled(r)
+        _ = r.process(frame(2, t: 0.05))
+        #expect(r.expireDip() == [.ended])
+        #expect(r.process(frame(3, t: 0.06)).isEmpty)
+        #expect(r.process(frame(3, t: 0.08)).isEmpty)
+        #expect(r.process(frame(3, t: 0.10)) == [.began])
+    }
+
+    @Test func expireDipDuringSettleDoesNothing() {
+        let r = GestureRecognizer()
+        _ = r.process(frame(3, t: 0))
+        _ = r.process(frame(2, t: 0.02))
+        #expect(!r.isInDip)
+        #expect(r.expireDip().isEmpty)
     }
 }

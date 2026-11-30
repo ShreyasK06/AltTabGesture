@@ -24,6 +24,8 @@ public struct GestureConfig: Sendable {
     public var tapEpisodeMax: TimeInterval
     /// How long (frame time) an active session survives a drop to one or two fingers before it ends.
     public var dipGraceTime: TimeInterval
+    /// A reversal needs a retreat from the peak of at least this multiple of the axis' step threshold (>= 1).
+    public var reversalFactor: Float
 
     public init(
         stepThreshold: Float = 0.08,
@@ -38,7 +40,8 @@ public struct GestureConfig: Sendable {
         tapMaxTravel: Float = 0.03,
         tapIgnoreAfterSession: TimeInterval = 0.4,
         tapEpisodeMax: TimeInterval = 0.50,
-        dipGraceTime: TimeInterval = 0.12
+        dipGraceTime: TimeInterval = 0.12,
+        reversalFactor: Float = 1.25
     ) {
         self.stepThreshold = stepThreshold
         self.settleFrames = settleFrames
@@ -53,6 +56,7 @@ public struct GestureConfig: Sendable {
         self.tapIgnoreAfterSession = tapIgnoreAfterSession
         self.tapEpisodeMax = tapEpisodeMax
         self.dipGraceTime = dipGraceTime
+        self.reversalFactor = reversalFactor
     }
 
     /// Builds a config from user defaults; missing, invalid or non-positive values fall back to defaults.
@@ -75,6 +79,7 @@ public struct GestureConfig: Sendable {
         if let v = positiveDouble("tapMaxTravel") { c.tapMaxTravel = Float(v) }
         if let v = positiveDouble("tapEpisodeMax") { c.tapEpisodeMax = v }
         if let v = positiveDouble("dipGraceTime") { c.dipGraceTime = v }
+        if let v = positiveDouble("reversalFactor"), v >= 1, v < 100 { c.reversalFactor = Float(v) }
         return c
     }
 }

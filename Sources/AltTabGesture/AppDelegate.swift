@@ -11,6 +11,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private static let config = GestureConfig.fromDefaults { UserDefaults.standard.object(forKey: $0) }
     private let recognizer = GestureRecognizer(config: AppDelegate.config)
+    /// Wall-clock expiry for a finger-count dip, in case frames stop arriving during it.
+    private var dipExpiry: DispatchWorkItem?
     private let poster = PermissionGatedKeyPoster(
         inner: CGEventKeyPoster(),
         isTrusted: { CGEventKeyPoster.hasAccessibilityPermission(prompt: false) })
@@ -108,6 +110,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             driver.handle(event, now: now)
             if event == .tap { handleTap(now: now) }
         }
+        updateDipExpiry()
+    }
+
+    /// Keeps exactly one pending expiry while the recognizer is in a dip, and none otherwise.
+    private func updateDipExpiry() {
+        guard recognizer.isInDip else { cancelDipExpiry(); return }
+        guard dipExpiry == nil else { return }
+        let item = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { self?.fireDipExpiry() }
+        }
+        dipExpiry = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.config.dipGraceTime + 0.03, execute: item)
+    }
+
+    private func fireDipExpiry() {
+        dipExpiry = nil
+        guard recognizer.isInDip else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        for event in recognizer.expireDip() { driver.handle(event, now: now) }
+    }
+
+    private func cancelDipExpiry() {
+        dipExpiry?.cancel()
+        dipExpiry = nil
     }
 
     /// A quick three-finger tap closes the front window with Command+W.
@@ -147,6 +173,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func releaseEverything() {
         let now = ProcessInfo.processInfo.systemUptime
         transientStatus = nil
+        cancelDipExpiry()
         for event in recognizer.reset() { driver.handle(event, now: now) }
         driver.forceRelease()
         gate.reset()

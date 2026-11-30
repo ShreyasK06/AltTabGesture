@@ -65,7 +65,10 @@ public final class GestureRecognizer {
                     dipStart = frame.timestamp
                     return []
                 }
-                if frame.timestamp - start <= config.dipGraceTime { return [] }
+                let elapsed = frame.timestamp - start
+                if elapsed >= 0, elapsed <= config.dipGraceTime { return [] }
+                // A clock that went backwards inside a dip can never expire it, so it ends it now.
+                return finish(at: frame.timestamp, canTap: elapsed >= 0)
             }
             return finish(at: frame.timestamp, canTap: true)
         }
@@ -74,8 +77,11 @@ public final class GestureRecognizer {
 
         // A dip that outlasted the grace period ended the session; this frame starts settling anew.
         var prefix: [GestureEvent] = []
-        if active, let start = dipStart, frame.timestamp - start > config.dipGraceTime {
-            prefix = finish(at: frame.timestamp, canTap: true)
+        if active, let start = dipStart {
+            let elapsed = frame.timestamp - start
+            if elapsed < 0 || elapsed > config.dipGraceTime {
+                prefix = finish(at: frame.timestamp, canTap: elapsed >= 0)
+            }
         }
 
         if settleCount == 0 && !active {
@@ -106,6 +112,7 @@ public final class GestureRecognizer {
 
         if dipStart != nil {
             // Fingers came back within the grace period: carry on from the new position, no step.
+            // maxTravel is deliberately not updated: an episode that resumed can never be a tap.
             dipStart = nil
             episodeResumedDip = true
             anchorX = mx
@@ -129,7 +136,7 @@ public final class GestureRecognizer {
             hSign = dx > 0 ? 1 : -1
         } else if stepAxis == .horizontal {
             let retreat = (peak - mx) * stepSign
-            if retreat >= config.stepThreshold, retreat > config.verticalRatio * abs(dy) { hSign = -stepSign }
+            if retreat >= config.reversalFactor * config.stepThreshold, retreat > config.verticalRatio * abs(dy) { hSign = -stepSign }
         }
         if hSign != 0 {
             tookStep(.horizontal, sign: hSign, mx: mx, my: my)
@@ -140,7 +147,7 @@ public final class GestureRecognizer {
             vSign = dy > 0 ? 1 : -1
         } else if stepAxis == .vertical {
             let retreat = (peak - my) * stepSign
-            if retreat >= config.verticalStepThreshold, retreat > config.verticalRatio * abs(dx) { vSign = -stepSign }
+            if retreat >= config.reversalFactor * config.verticalStepThreshold, retreat > config.verticalRatio * abs(dx) { vSign = -stepSign }
         }
         if vSign != 0 {
             tookStep(.vertical, sign: vSign, mx: mx, my: my)
@@ -156,6 +163,16 @@ public final class GestureRecognizer {
         stepAxis = axis
         stepSign = sign
         peak = axis == .horizontal ? mx : my
+    }
+
+    /// True while an active session is riding out a drop to one or two fingers.
+    public var isInDip: Bool { active && dipStart != nil }
+
+    /// Ends a session that is in a dip right now (the caller's wall-clock timer fired because no
+    /// further frames arrived). Never a tap. No-op when no dip is in progress.
+    public func expireDip() -> [GestureEvent] {
+        guard isInDip else { return [] }
+        return finish(at: lastFrameTime, canTap: false)
     }
 
     public func reset() -> [GestureEvent] {

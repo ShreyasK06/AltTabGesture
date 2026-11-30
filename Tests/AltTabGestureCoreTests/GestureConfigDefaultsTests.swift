@@ -111,4 +111,17 @@ import Testing
         #expect(config(["dipGraceTime": "0.2"]).dipGraceTime == 0.12)
         #expect(config([:]).dipGraceTime == 0.12)
     }
+
+    @Test func reversalFactorParsesAndFallsBack() {
+        #expect(GestureConfig().reversalFactor == 1.25)
+        #expect(config(["reversalFactor": 1.5]).reversalFactor == 1.5)
+        #expect(config(["reversalFactor": 1]).reversalFactor == 1)
+        #expect(config(["reversalFactor": 2]).reversalFactor == 2)
+        #expect(config(["reversalFactor": 0.5]).reversalFactor == 1.25)
+        #expect(config(["reversalFactor": 0]).reversalFactor == 1.25)
+        #expect(config(["reversalFactor": -1.0]).reversalFactor == 1.25)
+        #expect(config(["reversalFactor": Double.infinity]).reversalFactor == 1.25)
+        #expect(config(["reversalFactor": true]).reversalFactor == 1.25)
+        #expect(config([:]).reversalFactor == 1.25)
+    }
 }
