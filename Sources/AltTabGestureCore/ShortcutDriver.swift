@@ -23,6 +23,11 @@ public final class ShortcutDriver {
             armed = true
             lastActivity = now
             lastFrame = now
+        case .step(.up), .step(.down):
+            // Arrows only act inside an open switcher (Option already held).
+            guard pressed else { return }
+            lastActivity = now
+            poster.tapArrow(up: event == .step(.up))
         case .step(let direction):
             guard armed || pressed else { return }
             if !pressed {

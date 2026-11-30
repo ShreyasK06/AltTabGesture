@@ -36,4 +36,18 @@ import Testing
         g.setModifier(down: false)
         #expect(inner.calls == [.modifier(false)])
     }
+
+    @Test func arrowBlockedWhenUntrusted() {
+        let inner = FakePoster()
+        let g = PermissionGatedKeyPoster(inner: inner, isTrusted: { false })
+        g.tapArrow(up: true)
+        #expect(inner.calls.isEmpty)
+    }
+
+    @Test func arrowForwardedWhenTrusted() {
+        let inner = FakePoster()
+        let g = PermissionGatedKeyPoster(inner: inner, isTrusted: { true })
+        g.tapArrow(up: false)
+        #expect(inner.calls == [.arrow(up: false)])
+    }
 }

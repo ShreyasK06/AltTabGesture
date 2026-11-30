@@ -32,14 +32,20 @@ public final class GestureRecognizer {
 
         let dx = mx - anchorX
         let dy = my - anchorY
-        // The anchor deliberately does not move on vertical-dominant frames.
-        guard abs(dx) >= config.stepThreshold, abs(dx) > config.verticalRatio * abs(dy) else {
-            return []
+        // The anchor does not move on frames that produce no step.
+        if abs(dx) >= config.stepThreshold, abs(dx) > config.verticalRatio * abs(dy) {
+            anchorX = mx
+            anchorY = my
+            let forward = (dx > 0) != config.invertDirection
+            return [.step(forward ? .next : .previous)]
         }
-        anchorX = mx
-        anchorY = my
-        let forward = (dx > 0) != config.invertDirection
-        return [.step(forward ? .next : .previous)]
+        if abs(dy) >= config.verticalStepThreshold, abs(dy) > config.verticalRatio * abs(dx) {
+            anchorX = mx
+            anchorY = my
+            let up = (dy > 0) != config.invertVertical
+            return [.step(up ? .up : .down)]
+        }
+        return []
     }
 
     public func reset() -> [GestureEvent] {

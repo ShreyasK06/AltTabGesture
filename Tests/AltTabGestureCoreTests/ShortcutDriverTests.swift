@@ -6,10 +6,12 @@ final class FakePoster: KeyPoster {
     enum Call: Equatable {
         case modifier(Bool)
         case tab(shift: Bool)
+        case arrow(up: Bool)
     }
     var calls: [Call] = []
     func setModifier(down: Bool) { calls.append(.modifier(down)) }
     func tapTab(shift: Bool) { calls.append(.tab(shift: shift)) }
+    func tapArrow(up: Bool) { calls.append(.arrow(up: up)) }
 }
 
 @Suite struct ShortcutDriverTests {
@@ -48,6 +50,38 @@ final class FakePoster: KeyPoster {
         d.handle(.began, now: 0)
         d.handle(.step(.next), now: 1)
         #expect(p.calls == [.modifier(true), .tab(shift: false)])
+    }
+
+    @Test func verticalStepBeforeHorizontalPostsNothing() {
+        let p = FakePoster()
+        let d = ShortcutDriver(poster: p)
+        d.handle(.began, now: 0)
+        d.handle(.step(.up), now: 1)
+        d.handle(.step(.down), now: 2)
+        #expect(p.calls.isEmpty)
+    }
+
+    @Test func verticalStepAfterHorizontalTapsArrowOnly() {
+        let p = FakePoster()
+        let d = ShortcutDriver(poster: p)
+        d.handle(.began, now: 0)
+        d.handle(.step(.next), now: 1)
+        p.calls.removeAll()
+        d.handle(.step(.up), now: 2)
+        d.handle(.step(.down), now: 3)
+        #expect(p.calls == [.arrow(up: true), .arrow(up: false)])
+    }
+
+    @Test func verticalStepRefreshesActivity() {
+        let p = FakePoster()
+        let d = ShortcutDriver(poster: p, config: GestureConfig(inactivityTimeout: 10, frameSilenceTimeout: 1000))
+        d.handle(.began, now: 0)
+        d.handle(.step(.next), now: 1)
+        d.handle(.step(.up), now: 9)
+        d.checkTimeout(now: 15)
+        #expect(!p.calls.contains(.modifier(false)))
+        d.checkTimeout(now: 20)
+        #expect(p.calls.last == .modifier(false))
     }
 
     @Test func secondStepOnlyTabs() {

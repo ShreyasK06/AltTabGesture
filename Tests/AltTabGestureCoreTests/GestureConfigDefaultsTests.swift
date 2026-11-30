@@ -42,4 +42,35 @@ import Testing
         #expect(c.stepThreshold == GestureConfig().stepThreshold)
         #expect(c.inactivityTimeout == GestureConfig().inactivityTimeout)
     }
+
+    @Test func verticalKeysParseAndFallBack() {
+        let def = GestureConfig()
+        #expect(def.verticalStepThreshold == 0.12)
+        #expect(def.invertVertical == false)
+        let c = config(["verticalStepThreshold": 0.2, "invertVertical": true])
+        #expect(c.verticalStepThreshold == 0.2)
+        #expect(c.invertVertical == true)
+        let bad = config(["verticalStepThreshold": -1.0, "invertVertical": "yes"])
+        #expect(bad.verticalStepThreshold == 0.12)
+        #expect(bad.invertVertical == false)
+        #expect(config([:]).verticalStepThreshold == 0.12)
+    }
+
+    @Test func valueOfOneAccepted() {
+        let c = config(["settleFrames": 1, "inactivityTimeout": 1, "frameSilenceTimeout": 1])
+        #expect(c.settleFrames == 1)
+        #expect(c.inactivityTimeout == 1)
+        #expect(c.frameSilenceTimeout == 1)
+    }
+
+    @Test func boolForNumericKeysRejected() {
+        let c = config(["settleFrames": true, "inactivityTimeout": true, "frameSilenceTimeout": false,
+                        "stepThreshold": true, "verticalStepThreshold": true])
+        let def = GestureConfig()
+        #expect(c.settleFrames == def.settleFrames)
+        #expect(c.inactivityTimeout == def.inactivityTimeout)
+        #expect(c.frameSilenceTimeout == def.frameSilenceTimeout)
+        #expect(c.stepThreshold == def.stepThreshold)
+        #expect(c.verticalStepThreshold == def.verticalStepThreshold)
+    }
 }

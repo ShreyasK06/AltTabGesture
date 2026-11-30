@@ -21,4 +21,9 @@ public final class PermissionGatedKeyPoster: KeyPoster {
         guard isTrusted() else { return }
         inner.tapTab(shift: shift)
     }
+
+    public func tapArrow(up: Bool) {
+        guard isTrusted() else { return }
+        inner.tapArrow(up: up)
+    }
 }

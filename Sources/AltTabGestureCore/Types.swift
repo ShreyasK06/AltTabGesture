@@ -24,7 +24,7 @@ public struct TouchFrame: Equatable, Sendable {
 }
 
 public enum Direction: Sendable {
-    case next, previous
+    case next, previous, up, down
 }
 
 public enum GestureEvent: Equatable, Sendable {
@@ -42,4 +42,5 @@ public protocol TouchSource: AnyObject {
 public protocol KeyPoster: AnyObject {
     func setModifier(down: Bool)
     func tapTab(shift: Bool)
+    func tapArrow(up: Bool)
 }

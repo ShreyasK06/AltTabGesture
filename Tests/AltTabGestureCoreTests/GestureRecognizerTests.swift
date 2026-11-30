@@ -74,16 +74,64 @@ private func settled(_ r: GestureRecognizer, x: Float = 0.5, y: Float = 0.5) -> 
         #expect(r.process(frame(3)) == [.began])
     }
 
-    @Test func verticalDominantMovementIgnored() {
+    @Test func subThresholdMovementIgnored() {
         let r = GestureRecognizer()
         _ = settled(r)
-        #expect(r.process(frame(3, x: 0.6, y: 0.8)).isEmpty)
-        #expect(r.process(frame(3, x: 0.6, y: 0.2)).isEmpty)
+        #expect(r.process(frame(3, x: 0.55, y: 0.6)).isEmpty)
+        #expect(r.process(frame(3, x: 0.55, y: 0.4)).isEmpty)
         // Anchor stayed at (0.5, 0.5): a pure horizontal move from it steps.
         #expect(r.process(frame(3, x: 0.59, y: 0.5)) == [.step(.next)])
-        // Vertical-dominant after a step is also ignored and leaves the anchor.
-        #expect(r.process(frame(3, x: 0.70, y: 0.9)).isEmpty)
+        // Sub-threshold movement after a step is also ignored and leaves the anchor.
+        #expect(r.process(frame(3, x: 0.64, y: 0.58)).isEmpty)
         #expect(r.process(frame(3, x: 0.68, y: 0.5)) == [.step(.next)])
+    }
+
+    @Test func verticalUpAndDownStep() {
+        let r = GestureRecognizer()
+        _ = settled(r)
+        #expect(r.process(frame(3, y: 0.63)) == [.step(.up)])
+        let r2 = GestureRecognizer()
+        _ = settled(r2)
+        #expect(r2.process(frame(3, y: 0.37)) == [.step(.down)])
+    }
+
+    @Test func verticalBelowThresholdEmitsNothing() {
+        let r = GestureRecognizer()
+        _ = settled(r)
+        #expect(r.process(frame(3, y: 0.60)).isEmpty)
+    }
+
+    @Test func invertVerticalSwaps() {
+        let r = GestureRecognizer(config: GestureConfig(invertVertical: true))
+        _ = settled(r)
+        #expect(r.process(frame(3, y: 0.63)) == [.step(.down)])
+        #expect(r.process(frame(3, y: 0.50)) == [.step(.up)])
+    }
+
+    @Test func diagonalHorizontalDominantStepsOnlyHorizontal() {
+        let r = GestureRecognizer()
+        _ = settled(r)
+        #expect(r.process(frame(3, x: 0.7, y: 0.63)) == [.step(.next)])
+    }
+
+    @Test func diagonalVerticalDominantStepsOnlyVertical() {
+        let r = GestureRecognizer()
+        _ = settled(r)
+        #expect(r.process(frame(3, x: 0.59, y: 0.7)) == [.step(.up)])
+    }
+
+    @Test func exactTieAboveBothThresholdsEmitsNothing() {
+        let r = GestureRecognizer()
+        _ = settled(r, x: 0.25, y: 0.25)
+        #expect(r.process(frame(3, x: 0.5, y: 0.5)).isEmpty)
+    }
+
+    @Test func anchorMovesAfterVerticalStep() {
+        let r = GestureRecognizer()
+        _ = settled(r)
+        #expect(r.process(frame(3, y: 0.63)) == [.step(.up)])
+        #expect(r.process(frame(3, y: 0.63)).isEmpty)
+        #expect(r.process(frame(3, y: 0.76)) == [.step(.up)])
     }
 
     @Test func dxEqualToThresholdSteps() {
