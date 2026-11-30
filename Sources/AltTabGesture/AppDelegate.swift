@@ -5,6 +5,7 @@ import AltTabGestureCore
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private static let enabledKey = "enabled"
+    private static let promptedKey = "didPromptAccessibility"
 
     private let recognizer = GestureRecognizer()
     private let driver = ShortcutDriver(poster: PermissionGatedKeyPoster(
@@ -18,6 +19,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let loginItem = NSMenuItem(title: "Launch at Login", action: #selector(toggleLogin), keyEquivalent: "")
     private var timeoutTimer: Timer?
     private var permissionTimer: Timer?
+    private var signalSources: [DispatchSourceSignal] = []
+    private let grantItem = NSMenuItem(title: "Grant Accessibility Permission…", action: #selector(openAccessibilitySettings), keyEquivalent: "")
 
     private var enabled = true
     private var trusted = false
@@ -35,15 +38,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         buildMenu()
 
-        // Prompt once on first launch; afterwards only silent checks.
-        trusted = CGEventKeyPoster.hasAccessibilityPermission(prompt: true)
+        // Prompt only on the very first launch; afterwards only silent checks.
+        let defaults = UserDefaults.standard
+        let firstLaunch = !defaults.bool(forKey: Self.promptedKey)
+        if firstLaunch { defaults.set(true, forKey: Self.promptedKey) }
+        trusted = CGEventKeyPoster.hasAccessibilityPermission(prompt: firstLaunch)
 
-        timeoutTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+        // .common mode so the timers keep firing while the status menu is open.
+        let timeout = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.driver.checkTimeout(now: ProcessInfo.processInfo.systemUptime) }
         }
-        permissionTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.recheckPermission() }
+        let poll = Timer(timeInterval: 3, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.periodicCheck() }
         }
+        RunLoop.main.add(timeout, forMode: .common)
+        RunLoop.main.add(poll, forMode: .common)
+        timeoutTimer = timeout
+        permissionTimer = poll
+
+        installSignalHandlers()
 
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
@@ -76,6 +89,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let now = ProcessInfo.processInfo.systemUptime
         for event in recognizer.reset() { driver.handle(event, now: now) }
         driver.forceRelease()
+    }
+
+    /// Release the modifier and exit cleanly on SIGTERM/SIGINT.
+    private func installSignalHandlers() {
+        for sig in [SIGTERM, SIGINT] {
+            signal(sig, SIG_IGN)
+            let src = DispatchSource.makeSignalSource(signal: sig, queue: .main)
+            src.setEventHandler { [weak self] in
+                MainActor.assumeIsolated {
+                    self?.releaseEverything()
+                    NSApp.terminate(nil)
+                }
+            }
+            src.resume()
+            signalSources.append(src)
+        }
+    }
+
+    /// 3s tick: re-check permission, and retry a touch source that failed to start
+    /// (e.g. no trackpad at launch).
+    private func periodicCheck() {
+        recheckPermission()
+        if enabled && trusted && !sourceRunning && sourceError != nil {
+            sourceError = nil
+            apply()
+        }
     }
 
     private func recheckPermission() {
@@ -129,12 +168,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         loginItem.target = self
         let settings = NSMenuItem(title: "Open Trackpad Settings", action: #selector(openTrackpadSettings), keyEquivalent: "")
         settings.target = self
+        grantItem.target = self
         let reminder = NSMenuItem(title: "Turn off macOS three-finger swipe gestures", action: nil, keyEquivalent: "")
         let quit = NSMenuItem(title: "Quit", action: #selector(quitApp), keyEquivalent: "q")
         quit.target = self
 
         let menu = NSMenu()
         menu.addItem(statusLine)
+        menu.addItem(grantItem)
         menu.addItem(.separator())
         menu.addItem(enableItem)
         menu.addItem(loginItem)
@@ -152,6 +193,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         else if !trusted { statusLine.title = "Needs Accessibility permission" }
         else if let sourceError { statusLine.title = sourceError }
         else { statusLine.title = "Active" }
+        grantItem.isHidden = trusted
         enableItem.state = enabled ? .on : .off
         loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
     }
@@ -184,6 +226,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if let url = URL(string: s), NSWorkspace.shared.open(url) { return }
         }
         NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/System Settings.app"))
+    }
+
+    @objc private func openAccessibilitySettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+            NSWorkspace.shared.open(url)
+        }
     }
 
     @objc private func quitApp() {
