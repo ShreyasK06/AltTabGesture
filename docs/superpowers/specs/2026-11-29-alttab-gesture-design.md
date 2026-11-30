@@ -46,3 +46,17 @@ Exact threshold values (tuned by feel), project layout, icon, config format deta
 
 ## Verification
 Recognizer unit tests with synthetic frames; manual test on the real trackpad with AltTab running; check that the modifier is never left held.
+
+## Addendum 2026-11-29: vertical steps and scroll blocking (approved by user)
+
+Found on real hardware: (a) AltTab's grid has rows, so the user needs up/down; (b) while three fingers are down macOS still delivers left/right scroll / swipe-between-pages events to the window behind the switcher, which scrolls or navigates.
+
+**Goals**
+- Three fingers up/down sends Up/Down arrow while the switcher is open (after at least one horizontal step, i.e. Option is already pressed). Vertical steps before that are ignored and never press Option. Diagonals follow the dominant axis.
+- While 3+ fingers touch the pad, and 0.5 s after the last time that was true (scroll momentum), scroll-wheel and swipe events are swallowed by a CGEventTap. Otherwise nothing is touched, so two-finger scrolling is unaffected.
+
+**Anti-goals / safety**
+- The tap fails open: if it cannot be created, is disabled by the system, the app is disabled, untrusted, asleep or quitting, events pass through. Never block scrolling by mistake.
+- The Option-release guarantees are unchanged.
+
+**My calls (marked as such):** Up arrow = swipe up (y assumed to grow upward on MultitouchSupport; `invertVertical` flips it; verify with `--log-touches`). Vertical step threshold default 0.12 (the pad is shorter than wide). Arrow events carry Option plus the secondary-fn and numeric-pad flags real arrow keys carry. Also fixes the `fromDefaults` bug where a value of exactly 1 was rejected as a Bool. Build script installs to /Applications (where the user now keeps the app) and gets an `INSTALL=0` build-only mode.
