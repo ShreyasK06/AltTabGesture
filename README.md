@@ -1,74 +1,181 @@
 # AltTabGesture
 
-Menu-bar macOS app that turns a three-finger trackpad swipe into held Option + Tab, so the
-[AltTab](https://alt-tab-macos.netlify.app) app switcher can be driven by gesture. Swipe left/right
-to step through windows; lifting your fingers releases Option and commits the selection.
+**Windows-style three-finger window switching for macOS.**
 
-## Setup
+AltTabGesture is a small menu-bar app that turns a three-finger trackpad swipe into a held
+<kbd>⌥ Option</kbd> + <kbd>Tab</kbd>, so the [AltTab](https://alt-tab-macos.netlify.app) window switcher can be
+driven entirely by gesture, the way a Windows precision touchpad does it.
 
-1. Build and install: `scripts/build-app.sh`. This produces `build/AltTabGesture.app`, ad-hoc signs it,
-   and copies it to `~/Applications/AltTabGesture.app`.
-2. Launch it. On first launch macOS prompts for Accessibility; otherwise use the menu item
-   "Grant Accessibility Permission…" and enable AltTabGesture in
-   System Settings > Privacy & Security > Accessibility.
-3. Turn off macOS three-finger swipe gestures: System Settings > Trackpad > More Gestures
-   (set Swipe between full-screen apps / Mission Control / App Exposé to off or four fingers).
-   Also turn off three-finger drag (System Settings > Accessibility > Pointer Control > Trackpad Options >
-   "Use trackpad for dragging" with three-finger drag) and the three-finger tap Look Up & data detectors
-   (System Settings > Trackpad > Point & Click), since they conflict with this gesture.
-4. In AltTab, confirm the shortcut is Option + Tab.
-5. Optional: "Launch at Login" from the menu bar item.
+- Put three fingers down and swipe **right** to move to the next window, **left** to go back.
+- Keep swiping to keep stepping through windows.
+- **Lift your fingers** to commit the selection.
 
-Rebuilding re-signs the app ad hoc, which changes its signature. macOS may then treat it as a new app,
-so you may need to remove and re-grant Accessibility.
+AltTabGesture does not draw a switcher itself. It only supplies the gesture layer for AltTab.
 
-## Verifying the trackpad layout
+## How it works
 
-Run `~/Applications/AltTabGesture.app/Contents/MacOS/AltTabGesture --log-touches` and put fingers on the
-trackpad. It prints `points=N meanX=...` per frame; check that three fingers read `points=3` and that
-swiping right increases `meanX`.
+```
+trackpad ──▶ MultitouchSupport ──▶ DeviceArbiter ──▶ GestureRecognizer ──▶ ShortcutDriver ──▶ AltTab
+ (touches)    (private framework)   (one device)      (3-finger swipes)     (hold ⌥, tap ⇥)   (switcher UI)
+```
 
-## Troubleshooting
+1. Raw touches come from Apple's private `MultitouchSupport` framework, loaded at runtime.
+2. Only one device is listened to at a time, so a Magic Mouse resting under your hand cannot trigger it.
+3. A three-finger swipe is recognised from normalised finger positions. Mostly-vertical motion, two-finger
+   scrolling and brief accidental touches are ignored, and a fourth finger (Mission Control) ends the gesture.
+4. On the first step the app presses <kbd>⌥</kbd>, then taps <kbd>Tab</kbd> (or <kbd>⇧ Tab</kbd> for left).
+   Lifting your fingers releases <kbd>⌥</kbd>, which makes AltTab switch.
 
-- Option seems stuck: press and release the physical Option key once. The app releases it on quit,
-  SIGTERM/SIGINT, sleep, permission loss, and via two timeouts (checked once per second): a 2 second
-  frame-silence timeout (no touch frames while a swipe is in progress) and a 10 second inactivity
-  timeout (no steps). If the app is force-quit, crashes, or the main thread hangs while Option is held,
-  Option can stay stuck: press and release the physical Option key once.
-- Switcher commits when your fingers rest for about 2 seconds: the touch source may not send frames
-  while fingers are perfectly still. Raise `frameSilenceTimeout` (see Configuration).
-- After wake or when a trackpad/mouse connects or disconnects, the app restarts its touch source
-  automatically (within a few seconds).
-- Status says "Needs Accessibility permission": use the menu item to open the settings pane and re-grant.
-- Status says trackpad access failed: it retries every 3 seconds (e.g. when a trackpad connects later).
+The held <kbd>⌥</kbd> key is always released on gesture end, quit, `SIGTERM`/`SIGINT`, sleep, disabling the app,
+losing Accessibility permission, and via two watchdog timeouts (see [Safety](#safety)).
+
+## Requirements
+
+- macOS 13 or later (developed and tested on macOS 26, Apple silicon)
+- [AltTab](https://alt-tab-macos.netlify.app) installed, with its shortcut set to <kbd>⌥ Option</kbd> + <kbd>Tab</kbd>
+  (its default)
+- Swift 6 toolchain (the Xcode Command Line Tools are enough; full Xcode is not required)
+- Accessibility permission for AltTabGesture (needed to post key events)
+
+## Installation
+
+```sh
+git clone <this repository>
+cd AltTabGesture
+scripts/build-app.sh
+```
+
+The script builds a release binary, assembles `build/AltTabGesture.app`, ad-hoc signs it, and copies it to
+`~/Applications/AltTabGesture.app`. Then:
+
+1. **Launch it** (`open ~/Applications/AltTabGesture.app`). A hand icon appears in the menu bar.
+2. **Grant Accessibility** when prompted, or use the menu item *Grant Accessibility Permission…* and enable
+   AltTabGesture under System Settings → Privacy & Security → Accessibility.
+3. **Turn off the macOS gestures that conflict**:
+   - System Settings → Trackpad → More Gestures: set *Swipe between full-screen apps*, *Mission Control* and
+     *App Exposé* to off or to four fingers.
+   - System Settings → Accessibility → Pointer Control → Trackpad Options: turn off three-finger drag.
+   - System Settings → Trackpad → Point & Click: turn off three-finger *Look up & data detectors*.
+4. **Confirm AltTab's shortcut** is <kbd>⌥ Option</kbd> + <kbd>Tab</kbd>.
+5. Optional: choose *Launch at Login* from the menu-bar item.
+
+> Rebuilding re-signs the app ad hoc, which changes its signature. macOS may treat the rebuilt app as a new
+> program, so you might have to remove and re-grant Accessibility after each rebuild.
+
+## Menu
+
+| Item | What it does |
+| --- | --- |
+| Status line | Active, Disabled, *Needs Accessibility permission*, or a trackpad error |
+| Enabled | Turns the gesture on or off (remembered between launches) |
+| Launch at Login | Registers the app as a login item (works from the installed `.app`) |
+| Grant Accessibility Permission… | Opens the Accessibility settings pane (hidden once granted) |
+| Open Trackpad Settings | Opens System Settings → Trackpad so you can turn off conflicting gestures |
+| Quit | Releases <kbd>⌥</kbd> and exits |
 
 ## Configuration
 
-Optional tuning via `defaults`; relaunch the app after changing a value. Missing, invalid or
-non-positive values fall back to the defaults.
+Defaults work for most trackpads. To tune, set values with `defaults`, then relaunch the app. Missing,
+invalid or non-positive values fall back to the defaults.
 
-```
+```sh
 defaults write com.local.alttabgesture stepThreshold -float 0.06      # travel per step (default 0.08)
-defaults write com.local.alttabgesture settleFrames -int 3            # frames before a swipe starts
+defaults write com.local.alttabgesture settleFrames -int 3            # frames of 3 fingers before a swipe starts
 defaults write com.local.alttabgesture invertDirection -bool true     # flip swipe direction
-defaults write com.local.alttabgesture inactivityTimeout -float 10    # seconds without steps
-defaults write com.local.alttabgesture frameSilenceTimeout -float 2   # seconds without touch frames
+defaults write com.local.alttabgesture inactivityTimeout -float 10    # seconds without steps before release
+defaults write com.local.alttabgesture frameSilenceTimeout -float 2   # seconds without touch frames before release
 ```
 
-Only one touch device is used at a time (the first to report touches), so a resting Magic Mouse
-does not trigger the gesture.
+To remove a setting: `defaults delete com.local.alttabgesture stepThreshold`.
 
-## Caveat
+## Verifying your trackpad
 
-Touch input comes from the private `MultitouchSupport` framework, loaded at runtime. It is undocumented
-and may change or break in any macOS release.
+Because the touch data comes from a private framework, it is worth checking once on your machine:
+
+```sh
+~/Applications/AltTabGesture.app/Contents/MacOS/AltTabGesture --log-touches
+```
+
+Put fingers on the trackpad. It prints `points=N meanX=…` for every frame. Three fingers should read
+`points=3`, and swiping right should make `meanX` increase. Press <kbd>Ctrl</kbd>+<kbd>C</kbd> to stop.
+
+## Safety
+
+Holding a modifier key on someone's behalf is risky, so the app is built to never leave it down:
+
+- It releases <kbd>⌥</kbd> when the gesture ends, on quit, on `SIGTERM`/`SIGINT`, on sleep, when disabled, and
+  when Accessibility permission is lost.
+- Key presses are blocked without Accessibility permission, but a release is **always** sent.
+- Watchdogs, checked every second: **2 s** without touch frames during a swipe, and **10 s** without a step.
+- The app restarts its touch source after wake and when a trackpad or mouse is connected or removed.
+
+If the app is force-quit, crashes, or its main thread hangs while <kbd>⌥</kbd> is held, macOS cannot be told
+to release it: press and release the physical <kbd>⌥ Option</kbd> key once.
+
+## Troubleshooting
+
+| Symptom | What to try |
+| --- | --- |
+| Nothing happens | Check the status line; grant Accessibility; make sure AltTab uses ⌥ Tab; run `--log-touches` |
+| macOS switches Spaces or opens Mission Control instead | Turn off the conflicting three-finger gestures (see Installation, step 3) |
+| Switcher commits after your fingers rest about 2 s | Frames may stop while fingers are perfectly still; raise `frameSilenceTimeout` |
+| Swipes feel too sensitive or too sluggish | Lower or raise `stepThreshold` |
+| Left and right are reversed | Set `invertDirection` to `true` |
+| *Needs Accessibility permission* after a rebuild | Remove AltTabGesture from the Accessibility list and add it again |
+| Trackpad access failed | The app retries every 3 s, for example when a trackpad connects later |
+| ⌥ seems stuck | Press and release the physical Option key |
+
+## Project layout
+
+```
+Sources/
+  AltTabGestureCore/      Pure, unit-tested logic (no AppKit, no private APIs)
+    Types.swift             TouchFrame, GestureEvent, TouchSource and KeyPoster protocols
+    GestureConfig.swift     Tunables and UserDefaults parsing
+    DeviceArbiter.swift     Chooses the single active touch device
+    GestureRecognizer.swift Three-finger swipe state machine
+    ShortcutDriver.swift    Arms, holds and releases ⌥, taps Tab, runs the watchdogs
+    PermissionGatedKeyPoster.swift  Blocks presses without permission, never blocks a release
+  AltTabGesture/          macOS-specific shell
+    MultitouchTouchSource.swift   The only file that touches the private framework
+    CGEventKeyPoster.swift        Posts key events with CGEvent
+    AppDelegate.swift, main.swift Menu-bar app, wiring, signals, sleep/wake handling
+Tests/AltTabGestureCoreTests/     Swift Testing suites for the Core target
+Resources/Info.plist              Bundle metadata (menu-bar app, no Dock icon)
+scripts/build-app.sh              Builds, signs and installs the .app
+docs/superpowers/                 Design spec and implementation plan
+```
 
 ## Development
 
-Tests need the Command Line Tools framework paths:
+Build and run from source:
 
+```sh
+swift build
+swift run AltTabGesture
 ```
+
+With only the Command Line Tools installed, tests need the framework paths passed explicitly:
+
+```sh
 F=/Library/Developer/CommandLineTools/Library/Developer/Frameworks
 L=/Library/Developer/CommandLineTools/Library/Developer/usr/lib
 swift test -Xswiftc -F$F -Xlinker -F$F -Xlinker -rpath -Xlinker $F -Xlinker -rpath -Xlinker $L
 ```
+
+The design and the reasoning behind it are in
+[`docs/superpowers/specs/2026-11-29-alttab-gesture-design.md`](docs/superpowers/specs/2026-11-29-alttab-gesture-design.md).
+
+## Limitations
+
+- **Private API.** `MultitouchSupport` is undocumented and may change or break in any macOS release. The app
+  is therefore not suitable for the Mac App Store.
+- **One device at a time.** The first device to report touches wins until it goes idle.
+- **Windows, not apps.** Window switching itself is done by AltTab. Without AltTab, <kbd>⌥ Tab</kbd> does
+  nothing useful.
+- **Ad-hoc signing.** The app is not notarised and is intended to be built locally.
+
+## Acknowledgements
+
+Built to complement [AltTab](https://alt-tab-macos.netlify.app). Trackpad access follows the approach used by
+long-standing tools such as Jitouch and MiddleClick.

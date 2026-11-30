@@ -19,7 +19,7 @@
 - All private API access lives in exactly one file (`MultitouchTouchSource.swift`).
 - Needs Accessibility permission to post key events; no events are posted without it.
 - No `xcodebuild`: build with `swift build`, package the `.app` with a shell script.
-- Commit messages end with the line `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`.
+- Commit messages carry no AI co-author trailers (see CLAUDE.md).
 
 ## Review Focus
 
