@@ -1,0 +1,48 @@
+# AltTabGesture: design
+
+Date: 2026-11-29
+
+## Intent and why
+The user is used to Windows, where a three-finger swipe left/right cycles windows like Alt+Tab. They already run the AltTab macOS app (Windows-style switcher) but it has no trackpad gestures. This app adds the gesture layer only: it drives AltTab's existing keyboard shortcut.
+
+## Goals
+- Three fingers down, then swipe right: next window. Swipe left: previous window.
+- Modifier stays held while fingers remain down, so several swipes step through several windows. Lifting fingers releases the modifier, which commits the selection (Windows feel).
+- Menu-bar app (no Dock icon) with Quit, Enable/Disable toggle, and a Launch at Login option.
+
+## Non-goals
+- No custom window switcher UI (AltTab does that).
+- No other gestures, no Intel/older-macOS support work beyond what the current Mac runs.
+- No App Store distribution.
+
+## Anti-goals (failure even if it "works")
+- Stuck modifier key after a crash, sleep, or a lost touch event. Must always release.
+- Triggering on normal two-finger scrolling or accidental palm touches.
+- Fighting macOS's own three-finger gestures silently (the user is told to disable them).
+
+## Constraints
+- Swift, AppKit menu-bar app, built with Swift Package Manager or Xcode project, no third-party dependencies.
+- Trackpad input via the private `MultitouchSupport` framework (loaded dynamically). May break on macOS updates; isolate it behind one protocol so it can be swapped.
+- Needs Accessibility permission to post key events (`CGEvent`). Prompt and detect missing permission.
+- User must disable macOS three-finger swipe gestures in System Settings > Trackpad > More Gestures.
+
+## Approaches considered
+1. Custom Swift app, direct `MultitouchSupport` (chosen by user, recommended).
+2. Same app via an open-source wrapper package: less low-level code, but adds a possibly unmaintained dependency.
+3. BetterTouchTool: no code, but unsure it can hold a modifier across multiple swipes.
+
+## Design (user-decided: approach 1; my calls marked *)
+Four components behind small interfaces:
+1. **TouchSource**: wraps MultitouchSupport, emits frames of touch points (id, normalized x/y, timestamp). Single file; the only place private API is touched.
+2. **GestureRecognizer**: pure logic. Exactly three fingers down starts a session. Horizontal travel past a step threshold emits `.next` or `.previous`, then resets the anchor so continued swiping emits more steps. Fingers dropping below three ends the session. Mostly vertical movement is ignored.* Unit-testable with synthetic frames.
+3. **ShortcutDriver**: on session start, press and hold the modifier (default Option*, matching AltTab's default); on step, tap Tab or Shift+Tab; on session end, release the modifier. Failsafe: release on app quit, sleep, disable, and a timeout.*
+4. **App shell**: menu-bar item, Accessibility permission check, enable toggle, login item, config for the shortcut and step threshold (plist/UserDefaults)*.
+
+## Multi-agent execution (user-requested)
+After plan approval, independent components are built by parallel agents: one on TouchSource, one on GestureRecognizer with tests, one on ShortcutDriver; then the app shell and integration are done by one agent, followed by a review pass. Interfaces are fixed in the plan first so agents don't conflict.
+
+## Left to the builder
+Exact threshold values (tuned by feel), project layout, icon, config format details.
+
+## Verification
+Recognizer unit tests with synthetic frames; manual test on the real trackpad with AltTab running; check that the modifier is never left held.
