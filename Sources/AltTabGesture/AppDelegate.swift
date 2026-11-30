@@ -125,8 +125,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for event in recognizer.reset() { driver.handle(event, now: now) }
         driver.forceRelease()
         gate.reset()
-        suppressor.reset()
-        suppressor.stop()
+        suppressor.stop()   // also clears the swallow tracker
     }
 
     /// Release the modifier and exit cleanly on SIGTERM/SIGINT.

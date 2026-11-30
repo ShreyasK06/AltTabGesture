@@ -8,13 +8,18 @@ import Foundation
 /// continuation of that sequence until momentum ends, a new scroll begins, or `maxTail`
 /// seconds pass since the gate was last active (a fail-open ceiling).
 ///
-/// Phase values are the raw `NSEventPhase` bits: began 0x1, stationary 0x2, changed 0x4,
-/// ended 0x8, cancelled 0x10, mayBegin 0x20; 0 means none.
+/// Phase values are the raw CoreGraphics enums from CGEventTypes.h, as carried by
+/// kCGScrollWheelEventScrollPhase (CGScrollPhase: began 1, changed 2, ended 4, cancelled 8,
+/// mayBegin 128) and kCGScrollWheelEventMomentumPhase (CGMomentumScrollPhase: begin 1,
+/// continue 2, end 3); 0 means none.
 /// The event tap callback and the main thread may both touch it, hence the lock.
 public final class ScrollSwallowTracker: @unchecked Sendable {
-    private static let endedOrCancelled = 0x8 | 0x10
-    private static let beginning = 0x1 | 0x20
-    private static let continuing = 0x2 | 0x4
+    private static let scrollBegan = 1
+    private static let scrollChanged = 2
+    private static let scrollEnded = 4
+    private static let scrollCancelled = 8
+    private static let scrollMayBegin = 128
+    private static let momentumEnd = 3
 
     private let maxTail: TimeInterval
     private let lock = NSLock()
@@ -28,6 +33,9 @@ public final class ScrollSwallowTracker: @unchecked Sendable {
     public func shouldSwallow(gateActive: Bool, scrollPhase: Int, momentumPhase: Int, now: TimeInterval) -> Bool {
         lock.lock()
         defer { lock.unlock() }
+        // A scroll's end always passes so apps that saw its begin also see its end.
+        // It neither starts nor extends swallowing.
+        if scrollPhase == Self.scrollEnded || scrollPhase == Self.scrollCancelled { return false }
         if gateActive {
             swallowing = true
             lastActive = now
@@ -38,19 +46,15 @@ public final class ScrollSwallowTracker: @unchecked Sendable {
             swallowing = false
             return false
         }
-        if scrollPhase & Self.beginning != 0 {
+        if scrollPhase == Self.scrollBegan || scrollPhase == Self.scrollMayBegin {
             swallowing = false
             return false
         }
-        if momentumPhase & Self.endedOrCancelled != 0 {
+        if momentumPhase == Self.momentumEnd {
             swallowing = false
             return false
         }
-        if scrollPhase & Self.endedOrCancelled != 0 {
-            // Finishes the scroll part; momentum may still follow, so keep swallowing.
-            return false
-        }
-        return scrollPhase & Self.continuing != 0 || momentumPhase != 0
+        return scrollPhase == Self.scrollChanged || momentumPhase == 1 || momentumPhase == 2
     }
 
     public func reset() {
