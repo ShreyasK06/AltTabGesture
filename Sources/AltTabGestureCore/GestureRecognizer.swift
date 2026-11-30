@@ -12,7 +12,11 @@ public final class GestureRecognizer {
     private var startTime: TimeInterval = 0
     private var maxTravel: Float = 0
     private var sawStep = false
-    private var sawMore = false
+    private var backwards = false
+    private var prevTime: TimeInterval = 0
+    /// Most recent frame with more than three fingers; survives across sessions so the
+    /// 4 -> 3 -> 2 lift of a larger gesture never reads as a tap.
+    private var lastMoreTime: TimeInterval = -.infinity
     private var lastFrameTime: TimeInterval = 0
     private var lastSessionEnd: TimeInterval = -.infinity
 
@@ -23,11 +27,20 @@ public final class GestureRecognizer {
     public func process(_ frame: TouchFrame) -> [GestureEvent] {
         lastFrameTime = frame.timestamp
         guard frame.points.count == 3 else {
-            if active, frame.points.count > 3 { sawMore = true }
+            if frame.points.count > 3 { lastMoreTime = frame.timestamp }
             return finish(at: frame.timestamp, canTap: frame.points.count < 3)
         }
         let mx = frame.points.reduce(0) { $0 + $1.x } / 3
         let my = frame.points.reduce(0) { $0 + $1.y } / 3
+
+        if settleCount == 0 && !active {
+            startTime = frame.timestamp
+            backwards = false
+            prevTime = frame.timestamp
+        } else if frame.timestamp < prevTime {
+            backwards = true
+        }
+        prevTime = max(prevTime, frame.timestamp)
 
         if !active {
             settleCount += 1
@@ -37,10 +50,8 @@ public final class GestureRecognizer {
                 anchorY = my
                 startX = mx
                 startY = my
-                startTime = frame.timestamp
                 maxTravel = 0
                 sawStep = false
-                sawMore = false
                 return [.began]
             }
             return []
@@ -76,8 +87,10 @@ public final class GestureRecognizer {
         active = false
         settleCount = 0
         guard wasActive else { return [] }
-        let isTap = canTap && !sawStep && !sawMore
-            && time - startTime <= config.tapMaxDuration
+        let duration = time - startTime
+        let isTap = canTap && !sawStep && !backwards && time >= prevTime
+            && duration >= 0 && duration <= config.tapMaxDuration
+            && startTime - lastMoreTime >= config.tapIgnoreAfterSession
             && maxTravel <= config.tapMaxTravel
             && startTime - lastSessionEnd >= config.tapIgnoreAfterSession
         lastSessionEnd = time
