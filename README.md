@@ -50,30 +50,13 @@ grant permissions and turn off the macOS gestures that conflict.
 
 ### 1. Install AltTab
 
-AltTab is a free, open-source app that gives macOS a Windows-style <kbd>Alt</kbd> + <kbd>Tab</kbd> window
-switcher. AltTabGesture only supplies the gesture, so AltTab must be installed and running.
+AltTab is a free, open-source Windows-style window switcher for macOS. AltTabGesture only supplies the gesture, so
+AltTab must be installed and running. Follow the installation and setup instructions on the
+[AltTab website](https://alt-tab-macos.netlify.app) (source on [GitHub](https://github.com/lwouis/alt-tab-macos)).
 
-Install it with [Homebrew](https://brew.sh):
-
-```sh
-brew install --cask alt-tab
-```
-
-Or download the latest release from [alt-tab-macos.netlify.app](https://alt-tab-macos.netlify.app) (also on
-[GitHub](https://github.com/lwouis/alt-tab-macos)), unzip it, and drag **AltTab** into `/Applications`.
-
-Then open AltTab and set it up:
-
-1. **Launch AltTab.** It appears in the menu bar.
-2. **Grant the permissions it asks for.** Allow **Accessibility** and **Screen Recording** in
-   System Settings → Privacy & Security. Screen Recording is what lets AltTab show window previews.
-   Quit and reopen AltTab if macOS asks you to.
-3. **Check the shortcut.** Open AltTab's settings (menu-bar icon → *Settings…*) and look at the **Controls** tab.
-   The first shortcut should be hold <kbd>⌥ Option</kbd>, press <kbd>Tab</kbd>. That is AltTab's default, and
-   it is what this app presses. If you changed it, set it back.
-4. **Test it with the keyboard first.** Hold <kbd>⌥ Option</kbd> and tap <kbd>Tab</kbd>. The AltTab switcher
-   should appear; release <kbd>⌥</kbd> to switch. Once that works, the gesture will too.
-5. Optional: in AltTab's settings, turn on *Start at login* so the switcher is always there.
+Then check that its shortcut is **hold <kbd>⌥ Option</kbd>, press <kbd>Tab</kbd>**, which is what this app
+presses. Hold <kbd>⌥ Option</kbd> and tap <kbd>Tab</kbd> on the keyboard: the AltTab switcher should appear, and
+releasing <kbd>⌥</kbd> should switch windows. Once that works, the gesture will too.
 
 ### 2. Install the Xcode Command Line Tools
 
