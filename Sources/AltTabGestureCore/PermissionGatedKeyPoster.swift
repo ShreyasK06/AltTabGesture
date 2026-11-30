@@ -26,4 +26,9 @@ public final class PermissionGatedKeyPoster: KeyPoster {
         guard isTrusted() else { return }
         inner.tapArrow(up: up)
     }
+
+    public func tapCloseWindow() {
+        guard isTrusted() else { return }
+        inner.tapCloseWindow()
+    }
 }

@@ -50,4 +50,26 @@ import Testing
         g.tapArrow(up: false)
         #expect(inner.calls == [.arrow(up: false)])
     }
+
+    @Test func closeWindowBlockedWhenUntrusted() {
+        let inner = FakePoster()
+        let g = PermissionGatedKeyPoster(inner: inner, isTrusted: { false })
+        g.tapCloseWindow()
+        #expect(inner.calls.isEmpty)
+    }
+
+    @Test func closeWindowForwardedWhenTrusted() {
+        let inner = FakePoster()
+        let g = PermissionGatedKeyPoster(inner: inner, isTrusted: { true })
+        g.tapCloseWindow()
+        #expect(inner.calls == [.closeWindow])
+    }
+
+    @Test func releaseStillForwardedAfterCloseWindowBlocked() {
+        let inner = FakePoster()
+        let g = PermissionGatedKeyPoster(inner: inner, isTrusted: { false })
+        g.tapCloseWindow()
+        g.setModifier(down: false)
+        #expect(inner.calls == [.modifier(false)])
+    }
 }

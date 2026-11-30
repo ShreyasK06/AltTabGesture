@@ -4,6 +4,8 @@ import CoreGraphics
 
 final class CGEventKeyPoster: KeyPoster {
     private static let optionKeyCode: CGKeyCode = 58
+    private static let commandKeyCode: CGKeyCode = 55
+    private static let wKeyCode: CGKeyCode = 13
     private static let tabKeyCode: CGKeyCode = 48
 
     private static let upArrowKeyCode: CGKeyCode = 126
@@ -43,5 +45,20 @@ final class CGEventKeyPoster: KeyPoster {
             event.flags = flags
             event.post(tap: .cghidEventTap)
         }
+    }
+
+    /// Command down, W down/up carrying only the Command flag, Command up.
+    func tapCloseWindow() {
+        let source = CGEventSource(stateID: .hidSystemState)
+        func post(_ code: CGKeyCode, down: Bool, flags: CGEventFlags, flagsChanged: Bool) {
+            guard let event = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down) else { return }
+            if flagsChanged { event.type = .flagsChanged }
+            event.flags = flags
+            event.post(tap: .cghidEventTap)
+        }
+        post(Self.commandKeyCode, down: true, flags: .maskCommand, flagsChanged: true)
+        post(Self.wKeyCode, down: true, flags: .maskCommand, flagsChanged: false)
+        post(Self.wKeyCode, down: false, flags: .maskCommand, flagsChanged: false)
+        post(Self.commandKeyCode, down: false, flags: [], flagsChanged: true)
     }
 }

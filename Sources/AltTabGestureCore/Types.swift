@@ -45,4 +45,5 @@ public protocol KeyPoster: AnyObject {
     func setModifier(down: Bool)
     func tapTab(shift: Bool)
     func tapArrow(up: Bool)
+    func tapCloseWindow()
 }

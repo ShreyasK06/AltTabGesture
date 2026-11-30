@@ -1,5 +1,7 @@
 # Three-Finger Tap Force Quit Implementation Plan
 
+> Revision: the action was changed to Command+W (close window) before shipping, and the force-quit parts of this plan were removed.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development. Steps use checkbox syntax.
 
 **Goal:** A fast three-finger tap force-quits the frontmost app, with safeguards that do not add a confirmation.

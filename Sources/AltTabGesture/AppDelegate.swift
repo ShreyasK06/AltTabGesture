@@ -6,15 +6,15 @@ import AltTabGestureCore
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private static let enabledKey = "enabled"
     private static let promptedKey = "didPromptAccessibility"
-    private static let tapForceQuitKey = "tapForceQuit"
+    private static let tapCloseWindowKey = "tapCloseWindow"
     private static let transientStatusDuration: TimeInterval = 4
 
     private static let config = GestureConfig.fromDefaults { UserDefaults.standard.object(forKey: $0) }
     private let recognizer = GestureRecognizer(config: AppDelegate.config)
-    private let driver = ShortcutDriver(poster: PermissionGatedKeyPoster(
+    private let poster = PermissionGatedKeyPoster(
         inner: CGEventKeyPoster(),
-        isTrusted: { CGEventKeyPoster.hasAccessibilityPermission(prompt: false) }),
-        config: AppDelegate.config)
+        isTrusted: { CGEventKeyPoster.hasAccessibilityPermission(prompt: false) })
+    private lazy var driver = ShortcutDriver(poster: poster, config: AppDelegate.config)
     private let source = MultitouchTouchSource()
     private let gate = ScrollSuppressionGate()
     private lazy var suppressor = ScrollSuppressor(gate: gate)
@@ -23,7 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let statusLine = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private let enableItem = NSMenuItem(title: "Enabled", action: #selector(toggleEnabled), keyEquivalent: "")
     private let loginItem = NSMenuItem(title: "Launch at Login", action: #selector(toggleLogin), keyEquivalent: "")
-    private let tapItem = NSMenuItem(title: "Three-finger tap force quits frontmost app", action: #selector(toggleTapForceQuit), keyEquivalent: "")
+    private let tapItem = NSMenuItem(title: "Three-finger tap closes window (⌘W)", action: #selector(toggleTapCloseWindow), keyEquivalent: "")
     private var timeoutTimer: Timer?
     private var permissionTimer: Timer?
     private var signalSources: [DispatchSourceSignal] = []
@@ -36,15 +36,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var knownDeviceCount: Int?
     private var sourceError: String?
     private var loginError: String?
-    private var tapForceQuitEnabled = true
-    private var forceQuitPolicy = ForceQuitPolicy()
+    private var tapCloseWindowEnabled = true
     private var transientStatus: String?
     private var transientStatusExpiry: TimeInterval = 0
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        UserDefaults.standard.register(defaults: [Self.enabledKey: true, Self.tapForceQuitKey: true])
+        UserDefaults.standard.register(defaults: [Self.enabledKey: true, Self.tapCloseWindowKey: true])
         enabled = UserDefaults.standard.bool(forKey: Self.enabledKey)
-        tapForceQuitEnabled = UserDefaults.standard.bool(forKey: Self.tapForceQuitKey)
+        tapCloseWindowEnabled = UserDefaults.standard.bool(forKey: Self.tapCloseWindowKey)
 
         source.onFrame = { [weak self] frame in
             MainActor.assumeIsolated { self?.handleFrame(frame) }
@@ -111,16 +110,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// A quick three-finger tap: force quit the frontmost app unless the policy protects it.
+    /// A quick three-finger tap closes the front window with Command+W.
     private func handleTap(now: TimeInterval) {
-        guard tapForceQuitEnabled,
-              let app = NSWorkspace.shared.frontmostApplication,
-              app.processIdentifier != ProcessInfo.processInfo.processIdentifier,
-              forceQuitPolicy.shouldForceQuit(bundleID: app.bundleIdentifier, now: now)
-        else { return }
-        let name = app.localizedName ?? app.bundleIdentifier ?? "app"
-        app.forceTerminate()
-        transientStatus = "Force quit \(name)"
+        guard tapCloseWindowEnabled else { return }
+        poster.tapCloseWindow()
+        transientStatus = "Closed window"
         transientStatusExpiry = now + Self.transientStatusDuration
         updateMenu()
     }
@@ -278,7 +272,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         else { statusLine.title = "Active" }
         grantItem.isHidden = trusted
         enableItem.state = enabled ? .on : .off
-        tapItem.state = tapForceQuitEnabled ? .on : .off
+        tapItem.state = tapCloseWindowEnabled ? .on : .off
         loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
     }
 
@@ -289,9 +283,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         apply()
     }
 
-    @objc private func toggleTapForceQuit() {
-        tapForceQuitEnabled.toggle()
-        UserDefaults.standard.set(tapForceQuitEnabled, forKey: Self.tapForceQuitKey)
+    @objc private func toggleTapCloseWindow() {
+        tapCloseWindowEnabled.toggle()
+        UserDefaults.standard.set(tapCloseWindowEnabled, forKey: Self.tapCloseWindowKey)
         updateMenu()
     }
 

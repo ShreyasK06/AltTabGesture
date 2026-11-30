@@ -12,7 +12,7 @@ driven entirely by gesture, the way a Windows precision touchpad does it.
 - While three or more fingers are down, scrolling and page-swipe events are blocked so the window behind
   the switcher does not move.
 - **Lift your fingers** to commit the selection.
-- A quick three-finger **tap** force quits the frontmost app (see [Three-finger tap force quit](#three-finger-tap-force-quit)).
+- A quick three-finger **tap** closes the front window with <kbd>⌘ W</kbd> (see [Three-finger tap closes window](#three-finger-tap-closes-window)).
 
 AltTabGesture does not draw a switcher itself. It only supplies the gesture layer for AltTab.
 
@@ -115,7 +115,7 @@ copy, quit it, delete `~/Applications/AltTabGesture.app`, remove its entry from 
 | --- | --- |
 | Status line | Active, Disabled, *Needs Accessibility permission*, or a trackpad error |
 | Enabled | Turns the gesture on or off (remembered between launches) |
-| Three-finger tap force quits frontmost app | Turns the tap force quit on or off (on by default, remembered between launches) |
+| Three-finger tap closes window (⌘W) | Turns the tap-to-close gesture on or off (on by default, remembered between launches) |
 | Launch at Login | Registers the app as a login item (works from the installed `.app`) |
 | Grant Accessibility Permission… | Opens the Accessibility settings pane (hidden once granted) |
 | Open Trackpad Settings | Opens System Settings → Trackpad so you can turn off conflicting gestures |
@@ -138,16 +138,17 @@ defaults write com.local.alttabgesture frameSilenceTimeout -float 2   # seconds 
 
 To remove a setting: `defaults delete com.local.alttabgesture stepThreshold`.
 
-## Three-finger tap force quit
+## Three-finger tap closes window
 
-> **Warning: this is destructive.** A quick three-finger tap force quits the frontmost app immediately, with no
-> confirmation. Unsaved work in that app is lost. A deliberate or accidental fast three-finger tap can trigger it.
+A quick three-finger tap sends <kbd>⌘ Command</kbd> + <kbd>W</kbd>, which closes the front window or tab. Apps
+still ask about unsaved changes as they would for the keyboard shortcut, so nothing is closed without the app's own
+confirmation.
 
-- Protected apps are never quit: AltTabGesture itself, AltTab, Finder, Dock, loginwindow and SystemUIServer.
-- After a force quit there is a 1.5 s cooldown before another can happen.
-- A swipe is never treated as a tap, and the status line shows *Force quit <app>* for a few seconds afterwards.
-- It is on by default. To turn it off, uncheck *Three-finger tap force quits frontmost app* in the menu, or run
-  `defaults write com.local.alttabgesture tapForceQuit -bool false` and relaunch the app.
+- **Detection:** a quick three-finger touch and lift, with little finger movement. A tap is not recognised after a
+  swipe or after a four-finger gesture, and a swipe never counts as a tap.
+- The status line shows *Closed window* for a few seconds afterwards.
+- It is on by default. To turn it off, uncheck *Three-finger tap closes window (⌘W)* in the menu, or run
+  `defaults write com.local.alttabgesture tapCloseWindow -bool false` and relaunch the app.
 - Tuning (then relaunch): `tapMaxDuration` is the longest touch that still counts as a tap (default 0.30 s) and
   `tapMaxTravel` is the largest finger drift allowed (default 0.03 of the trackpad).
 - macOS's own three-finger tap (*Look up & data detectors*) must stay off, as in the installation steps.

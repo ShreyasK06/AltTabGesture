@@ -7,11 +7,13 @@ final class FakePoster: KeyPoster {
         case modifier(Bool)
         case tab(shift: Bool)
         case arrow(up: Bool)
+        case closeWindow
     }
     var calls: [Call] = []
     func setModifier(down: Bool) { calls.append(.modifier(down)) }
     func tapTab(shift: Bool) { calls.append(.tab(shift: shift)) }
     func tapArrow(up: Bool) { calls.append(.arrow(up: up)) }
+    func tapCloseWindow() { calls.append(.closeWindow) }
 }
 
 @Suite struct ShortcutDriverTests {
