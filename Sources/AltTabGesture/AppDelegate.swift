@@ -6,6 +6,8 @@ import AltTabGestureCore
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private static let enabledKey = "enabled"
     private static let promptedKey = "didPromptAccessibility"
+    private static let tapForceQuitKey = "tapForceQuit"
+    private static let transientStatusDuration: TimeInterval = 4
 
     private static let config = GestureConfig.fromDefaults { UserDefaults.standard.object(forKey: $0) }
     private let recognizer = GestureRecognizer(config: AppDelegate.config)
@@ -21,6 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let statusLine = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private let enableItem = NSMenuItem(title: "Enabled", action: #selector(toggleEnabled), keyEquivalent: "")
     private let loginItem = NSMenuItem(title: "Launch at Login", action: #selector(toggleLogin), keyEquivalent: "")
+    private let tapItem = NSMenuItem(title: "Three-finger tap force quits frontmost app", action: #selector(toggleTapForceQuit), keyEquivalent: "")
     private var timeoutTimer: Timer?
     private var permissionTimer: Timer?
     private var signalSources: [DispatchSourceSignal] = []
@@ -33,10 +36,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var knownDeviceCount: Int?
     private var sourceError: String?
     private var loginError: String?
+    private var tapForceQuitEnabled = true
+    private var forceQuitPolicy = ForceQuitPolicy()
+    private var transientStatus: String?
+    private var transientStatusExpiry: TimeInterval = 0
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        UserDefaults.standard.register(defaults: [Self.enabledKey: true])
+        UserDefaults.standard.register(defaults: [Self.enabledKey: true, Self.tapForceQuitKey: true])
         enabled = UserDefaults.standard.bool(forKey: Self.enabledKey)
+        tapForceQuitEnabled = UserDefaults.standard.bool(forKey: Self.tapForceQuitKey)
 
         source.onFrame = { [weak self] frame in
             MainActor.assumeIsolated { self?.handleFrame(frame) }
@@ -97,7 +105,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         lastFrameTime = now
         gate.noteTouchCount(frame.points.count, now: now)
         driver.noteFrame(now: now)
-        for event in recognizer.process(frame) { driver.handle(event, now: now) }
+        for event in recognizer.process(frame) {
+            driver.handle(event, now: now)
+            if event == .tap { handleTap(now: now) }
+        }
+    }
+
+    /// A quick three-finger tap: force quit the frontmost app unless the policy protects it.
+    private func handleTap(now: TimeInterval) {
+        guard tapForceQuitEnabled,
+              let app = NSWorkspace.shared.frontmostApplication,
+              app.processIdentifier != ProcessInfo.processInfo.processIdentifier,
+              forceQuitPolicy.shouldForceQuit(bundleID: app.bundleIdentifier, now: now)
+        else { return }
+        let name = app.localizedName ?? app.bundleIdentifier ?? "app"
+        app.forceTerminate()
+        transientStatus = "Force quit \(name)"
+        transientStatusExpiry = now + Self.transientStatusDuration
+        updateMenu()
     }
 
     /// 1s tick: run the driver watchdogs, and drop scroll suppression if touch frames
@@ -105,6 +130,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func timeoutTick() {
         let now = ProcessInfo.processInfo.systemUptime
         driver.checkTimeout(now: now)
+        if transientStatus != nil, now >= transientStatusExpiry {
+            transientStatus = nil
+            updateMenu()
+        }
         if let last = lastFrameTime, now - last > 1 { gate.reset(); suppressor.reset() }
     }
 
@@ -122,6 +151,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Reset recognizer (feeding .ended to driver) and force the modifier up.
     private func releaseEverything() {
         let now = ProcessInfo.processInfo.systemUptime
+        transientStatus = nil
         for event in recognizer.reset() { driver.handle(event, now: now) }
         driver.forceRelease()
         gate.reset()
@@ -215,6 +245,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             button.image = image
         }
         enableItem.target = self
+        tapItem.target = self
         loginItem.target = self
         let settings = NSMenuItem(title: "Open Trackpad Settings", action: #selector(openTrackpadSettings), keyEquivalent: "")
         settings.target = self
@@ -228,6 +259,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(grantItem)
         menu.addItem(.separator())
         menu.addItem(enableItem)
+        menu.addItem(tapItem)
         menu.addItem(loginItem)
         menu.addItem(.separator())
         menu.addItem(settings)
@@ -242,9 +274,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         else if !enabled { statusLine.title = "Disabled" }
         else if !trusted { statusLine.title = "Needs Accessibility permission" }
         else if let sourceError { statusLine.title = sourceError }
+        else if let transientStatus { statusLine.title = transientStatus }
         else { statusLine.title = "Active" }
         grantItem.isHidden = trusted
         enableItem.state = enabled ? .on : .off
+        tapItem.state = tapForceQuitEnabled ? .on : .off
         loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
     }
 
@@ -253,6 +287,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         UserDefaults.standard.set(enabled, forKey: Self.enabledKey)
         sourceError = nil
         apply()
+    }
+
+    @objc private func toggleTapForceQuit() {
+        tapForceQuitEnabled.toggle()
+        UserDefaults.standard.set(tapForceQuitEnabled, forKey: Self.tapForceQuitKey)
+        updateMenu()
     }
 
     @objc private func toggleLogin() {
