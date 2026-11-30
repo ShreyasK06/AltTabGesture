@@ -1,12 +1,16 @@
 import Foundation
 
 /// Translates gesture events into a held Option modifier plus Tab taps.
+/// `.began` only arms; Option is pressed right before the first Tab so a plain
+/// three-finger tap or click never becomes an Option-click.
 /// Pure logic: all key posting goes through `KeyPoster`.
 public final class ShortcutDriver {
     private let poster: KeyPoster
     private let config: GestureConfig
-    private var held = false
+    private var armed = false
+    private var pressed = false
     private var lastActivity: TimeInterval = 0
+    private var lastFrame: TimeInterval = 0
 
     public init(poster: KeyPoster, config: GestureConfig = .init()) {
         self.poster = poster
@@ -16,13 +20,15 @@ public final class ShortcutDriver {
     public func handle(_ event: GestureEvent, now: TimeInterval) {
         switch event {
         case .began:
-            if !held {
-                held = true
+            armed = true
+            lastActivity = now
+            lastFrame = now
+        case .step(let direction):
+            guard armed || pressed else { return }
+            if !pressed {
+                pressed = true
                 poster.setModifier(down: true)
             }
-            lastActivity = now
-        case .step(let direction):
-            guard held else { return }
             lastActivity = now
             poster.tapTab(shift: direction == .previous)
         case .ended:
@@ -30,8 +36,15 @@ public final class ShortcutDriver {
         }
     }
 
+    /// Record that a touch frame arrived (call on every frame).
+    public func noteFrame(now: TimeInterval) {
+        lastFrame = now
+    }
+
     public func checkTimeout(now: TimeInterval) {
-        if held && now - lastActivity > config.inactivityTimeout {
+        guard armed || pressed else { return }
+        if now - lastActivity > config.inactivityTimeout
+            || now - lastFrame > config.frameSilenceTimeout {
             release()
         }
     }
@@ -41,8 +54,9 @@ public final class ShortcutDriver {
     }
 
     private func release() {
-        guard held else { return }
-        held = false
+        armed = false
+        guard pressed else { return }
+        pressed = false
         poster.setModifier(down: false)
     }
 }

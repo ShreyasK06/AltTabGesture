@@ -9,18 +9,39 @@ public struct GestureConfig: Sendable {
     public var verticalRatio: Float
     public var invertDirection: Bool
     public var inactivityTimeout: TimeInterval
+    /// Release Option if no touch frame arrives for this long while a session is in progress.
+    public var frameSilenceTimeout: TimeInterval
 
     public init(
         stepThreshold: Float = 0.08,
         settleFrames: Int = 3,
         verticalRatio: Float = 1.0,
         invertDirection: Bool = false,
-        inactivityTimeout: TimeInterval = 10
+        inactivityTimeout: TimeInterval = 10,
+        frameSilenceTimeout: TimeInterval = 2.0
     ) {
         self.stepThreshold = stepThreshold
         self.settleFrames = settleFrames
         self.verticalRatio = verticalRatio
         self.invertDirection = invertDirection
         self.inactivityTimeout = inactivityTimeout
+        self.frameSilenceTimeout = frameSilenceTimeout
+    }
+
+    /// Builds a config from user defaults; missing, invalid or non-positive values fall back to defaults.
+    public static func fromDefaults(_ get: (String) -> Any?) -> GestureConfig {
+        func positiveDouble(_ key: String) -> Double? {
+            guard let n = get(key) as? NSNumber, !(n is Bool) else { return nil }
+            let v = n.doubleValue
+            return v.isFinite && v > 0 ? v : nil
+        }
+        let d = GestureConfig()
+        var c = d
+        if let v = positiveDouble("stepThreshold") { c.stepThreshold = Float(v) }
+        if let v = positiveDouble("settleFrames"), v == v.rounded(), v < 1000 { c.settleFrames = Int(v) }
+        if let b = get("invertDirection") as? Bool { c.invertDirection = b }
+        if let v = positiveDouble("inactivityTimeout") { c.inactivityTimeout = v }
+        if let v = positiveDouble("frameSilenceTimeout") { c.frameSilenceTimeout = v }
+        return c
     }
 }

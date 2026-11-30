@@ -13,6 +13,10 @@ final class FakePoster: KeyPoster {
 }
 
 @Suite struct ShortcutDriverTests {
+    private func quiet(_ inactivity: TimeInterval = 10) -> GestureConfig {
+        GestureConfig(inactivityTimeout: inactivity, frameSilenceTimeout: 1000)
+    }
+
     @Test func beganThenStepsThenEndedSequence() {
         let p = FakePoster()
         let d = ShortcutDriver(poster: p)
@@ -21,6 +25,49 @@ final class FakePoster: KeyPoster {
         d.handle(.step(.next), now: 2)
         d.handle(.ended, now: 3)
         #expect(p.calls == [.modifier(true), .tab(shift: false), .tab(shift: false), .modifier(false)])
+    }
+
+    @Test func beganAlonePostsNothing() {
+        let p = FakePoster()
+        let d = ShortcutDriver(poster: p)
+        d.handle(.began, now: 0)
+        #expect(p.calls.isEmpty)
+    }
+
+    @Test func beganThenEndedPostsNothing() {
+        let p = FakePoster()
+        let d = ShortcutDriver(poster: p)
+        d.handle(.began, now: 0)
+        d.handle(.ended, now: 1)
+        #expect(p.calls.isEmpty)
+    }
+
+    @Test func firstStepPressesThenTabs() {
+        let p = FakePoster()
+        let d = ShortcutDriver(poster: p)
+        d.handle(.began, now: 0)
+        d.handle(.step(.next), now: 1)
+        #expect(p.calls == [.modifier(true), .tab(shift: false)])
+    }
+
+    @Test func secondStepOnlyTabs() {
+        let p = FakePoster()
+        let d = ShortcutDriver(poster: p)
+        d.handle(.began, now: 0)
+        d.handle(.step(.next), now: 1)
+        p.calls.removeAll()
+        d.handle(.step(.next), now: 2)
+        #expect(p.calls == [.tab(shift: false)])
+    }
+
+    @Test func endedAfterStepsReleases() {
+        let p = FakePoster()
+        let d = ShortcutDriver(poster: p)
+        d.handle(.began, now: 0)
+        d.handle(.step(.next), now: 1)
+        p.calls.removeAll()
+        d.handle(.ended, now: 2)
+        #expect(p.calls == [.modifier(false)])
     }
 
     @Test func previousUsesShift() {
@@ -49,26 +96,47 @@ final class FakePoster: KeyPoster {
         let p = FakePoster()
         let d = ShortcutDriver(poster: p)
         d.handle(.began, now: 0)
+        d.handle(.step(.next), now: 0.5)
         d.forceRelease()
         d.forceRelease()
-        #expect(p.calls == [.modifier(true), .modifier(false)])
+        #expect(p.calls == [.modifier(true), .tab(shift: false), .modifier(false)])
+    }
+
+    @Test func forceReleaseWhileOnlyArmedPostsNothing() {
+        let p = FakePoster()
+        let d = ShortcutDriver(poster: p)
+        d.handle(.began, now: 0)
+        d.forceRelease()
+        #expect(p.calls.isEmpty)
+        d.handle(.step(.next), now: 1)  // disarmed: nothing
+        #expect(p.calls.isEmpty)
     }
 
     @Test func timeoutReleasesAfterInactivity() {
         let p = FakePoster()
-        let d = ShortcutDriver(poster: p, config: GestureConfig(inactivityTimeout: 10))
+        let d = ShortcutDriver(poster: p, config: quiet())
         d.handle(.began, now: 0)
+        d.handle(.step(.next), now: 0)
         d.checkTimeout(now: 10)
-        #expect(p.calls == [.modifier(true)])
+        #expect(p.calls == [.modifier(true), .tab(shift: false)])
         d.checkTimeout(now: 10.5)
-        #expect(p.calls == [.modifier(true), .modifier(false)])
+        #expect(p.calls == [.modifier(true), .tab(shift: false), .modifier(false)])
         d.checkTimeout(now: 100)
-        #expect(p.calls.count == 2)
+        #expect(p.calls.count == 3)
+    }
+
+    @Test func timeoutDisarmsArmedState() {
+        let p = FakePoster()
+        let d = ShortcutDriver(poster: p, config: quiet())
+        d.handle(.began, now: 0)
+        d.checkTimeout(now: 11)
+        d.handle(.step(.next), now: 12)
+        #expect(p.calls.isEmpty)
     }
 
     @Test func activityResetsTimeout() {
         let p = FakePoster()
-        let d = ShortcutDriver(poster: p, config: GestureConfig(inactivityTimeout: 10))
+        let d = ShortcutDriver(poster: p, config: quiet())
         d.handle(.began, now: 0)
         d.handle(.step(.next), now: 8)
         d.checkTimeout(now: 15)
@@ -81,18 +149,56 @@ final class FakePoster: KeyPoster {
         let p = FakePoster()
         let d = ShortcutDriver(poster: p)
         d.handle(.began, now: 0)
-        d.handle(.ended, now: 1)
-        d.handle(.step(.next), now: 2)
-        #expect(p.calls == [.modifier(true), .modifier(false)])
+        d.handle(.step(.next), now: 1)
+        d.handle(.ended, now: 2)
+        d.handle(.step(.next), now: 3)
+        #expect(p.calls == [.modifier(true), .tab(shift: false), .modifier(false)])
     }
 
     @Test func beganReengagesAfterRelease() {
         let p = FakePoster()
         let d = ShortcutDriver(poster: p)
         d.handle(.began, now: 0)
-        d.handle(.ended, now: 1)
-        d.handle(.began, now: 2)
-        d.handle(.step(.next), now: 3)
-        #expect(p.calls == [.modifier(true), .modifier(false), .modifier(true), .tab(shift: false)])
+        d.handle(.step(.next), now: 1)
+        d.handle(.ended, now: 2)
+        d.handle(.began, now: 3)
+        d.handle(.step(.next), now: 4)
+        #expect(p.calls == [.modifier(true), .tab(shift: false), .modifier(false),
+                            .modifier(true), .tab(shift: false)])
+    }
+
+    // MARK: frame-silence watchdog
+
+    @Test func silenceReleasesAfterTimeout() {
+        let p = FakePoster()
+        let d = ShortcutDriver(poster: p, config: GestureConfig(frameSilenceTimeout: 2))
+        d.handle(.began, now: 0)
+        d.handle(.step(.next), now: 0.1)
+        d.noteFrame(now: 0.1)
+        d.checkTimeout(now: 2.0)
+        #expect(p.calls == [.modifier(true), .tab(shift: false)])
+        d.checkTimeout(now: 2.2)
+        #expect(p.calls.last == .modifier(false))
+    }
+
+    @Test func framesKeepItHeld() {
+        let p = FakePoster()
+        let d = ShortcutDriver(poster: p, config: GestureConfig(frameSilenceTimeout: 2))
+        d.handle(.began, now: 0)
+        d.handle(.step(.next), now: 0.1)
+        for t in stride(from: 1.0, through: 6.0, by: 1.0) {
+            d.noteFrame(now: t)
+            d.checkTimeout(now: t + 0.5)
+        }
+        #expect(p.calls == [.modifier(true), .tab(shift: false)])
+    }
+
+    @Test func silenceWhileOnlyArmedDisarms() {
+        let p = FakePoster()
+        let d = ShortcutDriver(poster: p, config: GestureConfig(frameSilenceTimeout: 2))
+        d.handle(.began, now: 0)
+        d.checkTimeout(now: 3)
+        d.handle(.step(.next), now: 3.1)
+        #expect(p.calls.isEmpty)
     }
 }
