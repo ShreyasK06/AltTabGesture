@@ -113,7 +113,8 @@ private func settled(_ r: GestureRecognizer, x: Float = 0.5, y: Float = 0.5) -> 
     }
 
     @Test func diagonalHorizontalDominantStepsOnlyHorizontal() {
-        let r = GestureRecognizer()
+        // One step per frame: the 0.2 horizontal travel would otherwise (correctly) emit two steps.
+        let r = GestureRecognizer(config: GestureConfig(maxStepsPerFrame: 1))
         _ = settled(r)
         #expect(r.process(frame(3, x: 0.7, y: 0.63)) == [.step(.next)])
     }
@@ -751,5 +752,101 @@ private func settled(_ r: GestureRecognizer, x: Float = 0.5, y: Float = 0.5) -> 
         _ = r.process(frame(2, t: 0.02))
         #expect(!r.isInDip)
         #expect(r.expireDip().isEmpty)
+    }
+}
+
+@Suite struct MultiStepTests {
+    private func session(_ config: GestureConfig = .init()) -> GestureRecognizer {
+        let r = GestureRecognizer(config: config)
+        for _ in 0..<config.settleFrames { _ = r.process(frame(3)) }
+        return r
+    }
+
+    @Test func fastRightMotionEmitsTwoSteps() {
+        let r = session()
+        #expect(r.process(frame(3, x: 0.70)) == [.step(.next), .step(.next)])
+    }
+
+    @Test func fasterMotionEmitsThreeSteps() {
+        let r = session()
+        #expect(r.process(frame(3, x: 0.80)) == Array(repeating: .step(.next), count: 3))
+    }
+
+    @Test func hugeMotionIsCappedAtMax() {
+        let r = session()
+        #expect(r.process(frame(3, x: 1.0)) == Array(repeating: .step(.next), count: 3))
+    }
+
+    @Test func maxStepsOneRestoresSingleStep() {
+        let r = session(GestureConfig(maxStepsPerFrame: 1))
+        #expect(r.process(frame(3, x: 0.80)) == [.step(.next)])
+    }
+
+    @Test func leftMotionEmitsMultiplePrevious() {
+        let r = session()
+        #expect(r.process(frame(3, x: 0.30)) == [.step(.previous), .step(.previous)])
+    }
+
+    @Test func verticalMotionEmitsMultipleSteps() {
+        let r = session()
+        #expect(r.process(frame(3, y: 0.75)) == [.step(.up), .step(.up)])
+        let d = session()
+        #expect(d.process(frame(3, y: 0.0)) == Array(repeating: .step(.down), count: 3))
+        let one = session(GestureConfig(maxStepsPerFrame: 1))
+        #expect(one.process(frame(3, y: 0.9)) == [.step(.up)])
+    }
+
+    @Test func anchorResetsAfterMultiStep() {
+        let r = session()
+        #expect(r.process(frame(3, x: 0.70)).count == 2)
+        #expect(r.process(frame(3, x: 0.75)).isEmpty)
+        #expect(r.process(frame(3, x: 0.79)) == [.step(.next)])
+    }
+
+    @Test func largeReversalEmitsMultipleReverseSteps() {
+        let r = session()
+        #expect(r.process(frame(3, x: 0.60)) == [.step(.next)])
+        // Retreat of 0.20 from the peak at 0.60, threshold 0.08, factor 1.25.
+        #expect(r.process(frame(3, x: 0.40)) == [.step(.previous), .step(.previous)])
+    }
+
+    @Test func reversalBranchWithBlockedForwardPathEmitsMultipleSteps() {
+        // The vertical drift blocks the forward path (|dx| <= |dy|), so only the reversal rule can fire.
+        let r = session()
+        #expect(r.process(frame(3, x: 0.60)) == [.step(.next)])
+        #expect(r.process(frame(3, x: 0.67)).isEmpty)
+        #expect(r.process(frame(3, x: 0.47, y: 0.65)) == [.step(.previous), .step(.previous)])
+    }
+
+    @Test func reversalAtExactlyFactorTimesThresholdEmitsOne() {
+        // All values are exact binary fractions: retreat 0.9375 - 0.5625 = 0.375 = 1.5 * 0.25.
+        let r = session(GestureConfig(stepThreshold: 0.25, reversalFactor: 1.5))
+        #expect(r.process(frame(3, x: 0.75)) == [.step(.next)])
+        #expect(r.process(frame(3, x: 0.9375)).isEmpty)
+        #expect(r.process(frame(3, x: 0.5625)) == [.step(.previous)])
+    }
+
+    @Test func retreatJustBelowFactorEmitsNothing() {
+        let r = session(GestureConfig(stepThreshold: 0.25, reversalFactor: 1.5))
+        #expect(r.process(frame(3, x: 0.75)) == [.step(.next)])
+        #expect(r.process(frame(3, x: 0.9375)).isEmpty)
+        #expect(r.process(frame(3, x: 0.5625 + 0.01)).isEmpty)
+    }
+
+    @Test func invertDirectionSwapsAllEvents() {
+        let r = session(GestureConfig(invertDirection: true))
+        #expect(r.process(frame(3, x: 0.70)) == [.step(.previous), .step(.previous)])
+        #expect(r.process(frame(3, x: 0.40)) == Array(repeating: .step(.next), count: 3))
+    }
+
+    @Test func invertVerticalSwapsAllEvents() {
+        let r = session(GestureConfig(invertVertical: true))
+        #expect(r.process(frame(3, y: 0.75)) == [.step(.down), .step(.down)])
+    }
+
+    @Test func multiStepNeverCountsAsTap() {
+        let r = session()
+        _ = r.process(frame(3, x: 0.70, t: 0.1))
+        #expect(r.process(frame(0, t: 0.15)) == [.ended])
     }
 }

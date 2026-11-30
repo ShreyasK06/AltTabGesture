@@ -132,28 +132,42 @@ public final class GestureRecognizer {
         // The anchor does not move on frames that produce no step. Continuing in the last direction
         // is measured from the anchor; a reversal is measured from the peak reached since the step.
         var hSign: Float = 0
+        var hDistance: Float = 0
         if abs(dx) >= config.stepThreshold, abs(dx) > config.verticalRatio * abs(dy) {
             hSign = dx > 0 ? 1 : -1
+            hDistance = abs(dx)
         } else if stepAxis == .horizontal {
             let retreat = (peak - mx) * stepSign
-            if retreat >= config.reversalFactor * config.stepThreshold, retreat > config.verticalRatio * abs(dy) { hSign = -stepSign }
+            if retreat >= config.reversalFactor * config.stepThreshold, retreat > config.verticalRatio * abs(dy) { hSign = -stepSign; hDistance = retreat }
         }
         if hSign != 0 {
             tookStep(.horizontal, sign: hSign, mx: mx, my: my)
-            return [.step((hSign > 0) != config.invertDirection ? .next : .previous)]
+            let event = GestureEvent.step((hSign > 0) != config.invertDirection ? .next : .previous)
+            return Array(repeating: event, count: stepCount(hDistance, config.stepThreshold))
         }
         var vSign: Float = 0
+        var vDistance: Float = 0
         if abs(dy) >= config.verticalStepThreshold, abs(dy) > config.verticalRatio * abs(dx) {
             vSign = dy > 0 ? 1 : -1
+            vDistance = abs(dy)
         } else if stepAxis == .vertical {
             let retreat = (peak - my) * stepSign
-            if retreat >= config.reversalFactor * config.verticalStepThreshold, retreat > config.verticalRatio * abs(dx) { vSign = -stepSign }
+            if retreat >= config.reversalFactor * config.verticalStepThreshold, retreat > config.verticalRatio * abs(dx) { vSign = -stepSign; vDistance = retreat }
         }
         if vSign != 0 {
             tookStep(.vertical, sign: vSign, mx: mx, my: my)
-            return [.step((vSign > 0) != config.invertVertical ? .up : .down)]
+            let event = GestureEvent.step((vSign > 0) != config.invertVertical ? .up : .down)
+            return Array(repeating: event, count: stepCount(vDistance, config.verticalStepThreshold))
         }
         return []
+    }
+
+    /// Whole thresholds covered by `distance`, at least one and at most `maxStepsPerFrame`.
+    private func stepCount(_ distance: Float, _ threshold: Float) -> Int {
+        let cap = max(1, config.maxStepsPerFrame)
+        let ratio = (distance / threshold).rounded(.down)
+        guard ratio.isFinite else { return cap }
+        return min(max(Int(min(ratio, Float(cap))), 1), cap)
     }
 
     private func tookStep(_ axis: Axis, sign: Float, mx: Float, my: Float) {

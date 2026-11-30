@@ -136,6 +136,7 @@ defaults write com.local.alttabgesture inactivityTimeout -float 10    # seconds 
 defaults write com.local.alttabgesture frameSilenceTimeout -float 2   # seconds without touch frames before release
 defaults write com.local.alttabgesture dipGraceTime -float 0.12        # seconds a drop to 1-2 fingers is tolerated mid-swipe
 defaults write com.local.alttabgesture reversalFactor -float 1.25      # reversal needs this many steps of travel back (>= 1)
+defaults write com.local.alttabgesture maxStepsPerFrame -int 3          # most steps one frame may emit during fast motion (1-10)
 ```
 
 To remove a setting: `defaults delete com.local.alttabgesture stepThreshold`.

@@ -31,6 +31,14 @@ final class FakePoster: KeyPoster {
         #expect(p.calls == [.modifier(true), .tab(shift: false), .tab(shift: false), .modifier(false)])
     }
 
+    @Test func threeStepsInOneBatchPressOptionOnceAndTapThreeTimes() {
+        let p = FakePoster()
+        let d = ShortcutDriver(poster: p)
+        d.handle(.began, now: 0)
+        for event in [GestureEvent](repeating: .step(.next), count: 3) { d.handle(event, now: 1) }
+        #expect(p.calls == [.modifier(true), .tab(shift: false), .tab(shift: false), .tab(shift: false)])
+    }
+
     @Test func beganAlonePostsNothing() {
         let p = FakePoster()
         let d = ShortcutDriver(poster: p)

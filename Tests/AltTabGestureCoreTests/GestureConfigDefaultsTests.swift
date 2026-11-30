@@ -124,4 +124,18 @@ import Testing
         #expect(config(["reversalFactor": true]).reversalFactor == 1.25)
         #expect(config([:]).reversalFactor == 1.25)
     }
+
+    @Test func maxStepsPerFrameParsesAndFallsBack() {
+        #expect(GestureConfig().maxStepsPerFrame == 3)
+        #expect(config(["maxStepsPerFrame": 1]).maxStepsPerFrame == 1)
+        #expect(config(["maxStepsPerFrame": 5]).maxStepsPerFrame == 5)
+        #expect(config(["maxStepsPerFrame": 10]).maxStepsPerFrame == 10)
+        #expect(config(["maxStepsPerFrame": 11]).maxStepsPerFrame == 3)
+        #expect(config(["maxStepsPerFrame": 0]).maxStepsPerFrame == 3)
+        #expect(config(["maxStepsPerFrame": -2]).maxStepsPerFrame == 3)
+        #expect(config(["maxStepsPerFrame": 2.5]).maxStepsPerFrame == 3)
+        #expect(config(["maxStepsPerFrame": true]).maxStepsPerFrame == 3)
+        #expect(config(["maxStepsPerFrame": "4"]).maxStepsPerFrame == 3)
+        #expect(config([:]).maxStepsPerFrame == 3)
+    }
 }
