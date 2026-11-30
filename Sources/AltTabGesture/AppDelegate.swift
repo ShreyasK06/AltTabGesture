@@ -14,6 +14,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         isTrusted: { CGEventKeyPoster.hasAccessibilityPermission(prompt: false) }),
         config: AppDelegate.config)
     private let source = MultitouchTouchSource()
+    private let gate = ScrollSuppressionGate()
+    private lazy var suppressor = ScrollSuppressor(gate: gate)
 
     private var statusItem: NSStatusItem!
     private let statusLine = NSMenuItem(title: "", action: nil, keyEquivalent: "")
@@ -27,6 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var enabled = true
     private var trusted = false
     private var sourceRunning = false
+    private var lastFrameTime: TimeInterval?
     private var knownDeviceCount: Int?
     private var sourceError: String?
     private var loginError: String?
@@ -49,7 +52,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         // .common mode so the timers keep firing while the status menu is open.
         let timeout = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.driver.checkTimeout(now: ProcessInfo.processInfo.systemUptime) }
+            MainActor.assumeIsolated { self?.timeoutTick() }
         }
         let poll = Timer(timeInterval: 3, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.periodicCheck() }
@@ -83,6 +86,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         releaseEverything()
         source.stop()
         releaseEverything()
+        suppressor.stop()
     }
 
     // MARK: - Core wiring
@@ -90,8 +94,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func handleFrame(_ frame: TouchFrame) {
         guard enabled, trusted else { return }
         let now = ProcessInfo.processInfo.systemUptime
+        lastFrameTime = now
+        gate.noteTouchCount(frame.points.count, now: now)
         driver.noteFrame(now: now)
         for event in recognizer.process(frame) { driver.handle(event, now: now) }
+    }
+
+    /// 1s tick: run the driver watchdogs, and drop scroll suppression if touch frames
+    /// stopped arriving (the gate would otherwise stay stuck on its last 3+ count).
+    private func timeoutTick() {
+        let now = ProcessInfo.processInfo.systemUptime
+        driver.checkTimeout(now: now)
+        if let last = lastFrameTime, now - last > 1 { gate.reset() }
     }
 
     /// Release everything, stop the touch source and let apply() start it again
@@ -110,6 +124,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let now = ProcessInfo.processInfo.systemUptime
         for event in recognizer.reset() { driver.handle(event, now: now) }
         driver.forceRelease()
+        gate.reset()
+        suppressor.stop()
     }
 
     /// Release the modifier and exit cleanly on SIGTERM/SIGINT.
@@ -136,6 +152,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             sourceError = nil
             apply()
         }
+        if enabled && trusted && !suppressor.isRunning { _ = suppressor.start() }
         if sourceRunning, let count = source.deviceCount() {
             if let known = knownDeviceCount, known != count {
                 restartSource()
@@ -161,7 +178,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if sourceRunning { source.stop(); sourceRunning = false }
             releaseEverything()
             sourceError = nil
-        } else if !sourceRunning && sourceError == nil {
+        } else if !suppressor.isRunning {
+            _ = suppressor.start()   // failure is silent; retried on the 3s tick
+        }
+        if shouldRun && !sourceRunning && sourceError == nil {
             do {
                 try source.start()
                 sourceRunning = true

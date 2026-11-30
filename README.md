@@ -8,6 +8,9 @@ driven entirely by gesture, the way a Windows precision touchpad does it.
 
 - Put three fingers down and swipe **right** to move to the next window, **left** to go back.
 - Keep swiping to keep stepping through windows.
+- Once the switcher is open, swipe **up** or **down** to move between rows (arrow keys).
+- While three or more fingers are down, scrolling and page-swipe events are blocked so the window behind
+  the switcher does not move.
 - **Lift your fingers** to commit the selection.
 
 AltTabGesture does not draw a switcher itself. It only supplies the gesture layer for AltTab.
@@ -23,7 +26,9 @@ trackpad ──▶ MultitouchSupport ──▶ DeviceArbiter ──▶ GestureRe
 2. Only one device is listened to at a time, so a Magic Mouse resting under your hand cannot trigger it.
 3. A three-finger swipe is recognised from normalised finger positions. Mostly-vertical motion, two-finger
    scrolling and brief accidental touches are ignored, and a fourth finger (Mission Control) ends the gesture.
-4. On the first step the app presses <kbd>⌥</kbd>, then taps <kbd>Tab</kbd> (or <kbd>⇧ Tab</kbd> for left).
+4. Mostly-vertical swipes send <kbd>↑</kbd> / <kbd>↓</kbd> while the switcher is open, that is, after at least
+   one horizontal step. Vertical swipes before that are ignored and never press <kbd>⌥</kbd>.
+5. On the first step the app presses <kbd>⌥</kbd>, then taps <kbd>Tab</kbd> (or <kbd>⇧ Tab</kbd> for left).
    Lifting your fingers releases <kbd>⌥</kbd>, which makes AltTab switch.
 
 The held <kbd>⌥</kbd> key is always released on gesture end, quit, `SIGTERM`/`SIGINT`, sleep, disabling the app,
@@ -46,9 +51,10 @@ scripts/build-app.sh
 ```
 
 The script builds a release binary, assembles `build/AltTabGesture.app`, ad-hoc signs it, and copies it to
-`~/Applications/AltTabGesture.app`. Then:
+`/Applications/AltTabGesture.app`, quitting a running copy first. To build and sign `build/AltTabGesture.app`
+without installing, run `INSTALL=0 scripts/build-app.sh`. Then:
 
-1. **Launch it** (`open ~/Applications/AltTabGesture.app`). A hand icon appears in the menu bar.
+1. **Launch it** (`open /Applications/AltTabGesture.app`). A hand icon appears in the menu bar.
 2. **Grant Accessibility** when prompted, or use the menu item *Grant Accessibility Permission…* and enable
    AltTabGesture under System Settings → Privacy & Security → Accessibility.
 3. **Turn off the macOS gestures that conflict**:
@@ -60,7 +66,9 @@ The script builds a release binary, assembles `build/AltTabGesture.app`, ad-hoc 
 5. Optional: choose *Launch at Login* from the menu-bar item.
 
 > Rebuilding re-signs the app ad hoc, which changes its signature. macOS may treat the rebuilt app as a new
-> program, so you might have to remove and re-grant Accessibility after each rebuild.
+> program, so you might have to remove and re-add AltTabGesture in Accessibility after each rebuild.
+> Blocking scroll events uses an event tap; if macOS asks for one more permission for it, grant it. Without it
+> the app still works, but scrolling behind the switcher is not blocked.
 
 ## Menu
 
@@ -81,6 +89,8 @@ invalid or non-positive values fall back to the defaults.
 ```sh
 defaults write com.local.alttabgesture stepThreshold -float 0.06      # travel per step (default 0.08)
 defaults write com.local.alttabgesture settleFrames -int 3            # frames of 3 fingers before a swipe starts
+defaults write com.local.alttabgesture verticalStepThreshold -float 0.15  # travel per up/down step (default 0.12)
+defaults write com.local.alttabgesture invertVertical -bool true      # swap up and down
 defaults write com.local.alttabgesture invertDirection -bool true     # flip swipe direction
 defaults write com.local.alttabgesture inactivityTimeout -float 10    # seconds without steps before release
 defaults write com.local.alttabgesture frameSilenceTimeout -float 2   # seconds without touch frames before release
@@ -93,11 +103,18 @@ To remove a setting: `defaults delete com.local.alttabgesture stepThreshold`.
 Because the touch data comes from a private framework, it is worth checking once on your machine:
 
 ```sh
-~/Applications/AltTabGesture.app/Contents/MacOS/AltTabGesture --log-touches
+/Applications/AltTabGesture.app/Contents/MacOS/AltTabGesture --log-touches
 ```
 
 Put fingers on the trackpad. It prints `points=N meanX=…` for every frame. Three fingers should read
 `points=3`, and swiping right should make `meanX` increase. Press <kbd>Ctrl</kbd>+<kbd>C</kbd> to stop.
+
+## Scroll blocking
+
+While three or more fingers touch the trackpad, and for 0.5 s afterwards (to catch scroll momentum), scroll-wheel
+and swipe events are discarded by an event tap. At any other time nothing is touched, so two-finger scrolling is
+unaffected. The tap fails open: if it cannot be created, is disabled by the system, or the app is disabled, lacks
+permission, sleeps or quits, events pass through unchanged.
 
 ## Safety
 
@@ -121,6 +138,7 @@ to release it: press and release the physical <kbd>⌥ Option</kbd> key once.
 | Switcher commits after your fingers rest about 2 s | Frames may stop while fingers are perfectly still; raise `frameSilenceTimeout` |
 | Swipes feel too sensitive or too sluggish | Lower or raise `stepThreshold` |
 | Left and right are reversed | Set `invertDirection` to `true` |
+| Up and down are reversed | Set `invertVertical` to `true` (check with `--log-touches`) |
 | *Needs Accessibility permission* after a rebuild | Remove AltTabGesture from the Accessibility list and add it again |
 | Trackpad access failed | The app retries every 3 s, for example when a trackpad connects later |
 | ⌥ seems stuck | Press and release the physical Option key |
@@ -134,15 +152,17 @@ Sources/
     GestureConfig.swift     Tunables and UserDefaults parsing
     DeviceArbiter.swift     Chooses the single active touch device
     GestureRecognizer.swift Three-finger swipe state machine
-    ShortcutDriver.swift    Arms, holds and releases ⌥, taps Tab, runs the watchdogs
+    ScrollSuppressionGate.swift  Decides when scroll events are swallowed
+    ShortcutDriver.swift    Arms, holds and releases ⌥, taps Tab and arrows, runs the watchdogs
     PermissionGatedKeyPoster.swift  Blocks presses without permission, never blocks a release
   AltTabGesture/          macOS-specific shell
     MultitouchTouchSource.swift   The only file that touches the private framework
     CGEventKeyPoster.swift        Posts key events with CGEvent
+    ScrollSuppressor.swift        Event tap that swallows scroll/swipe events while the gate says so
     AppDelegate.swift, main.swift Menu-bar app, wiring, signals, sleep/wake handling
 Tests/AltTabGestureCoreTests/     Swift Testing suites for the Core target
 Resources/Info.plist              Bundle metadata (menu-bar app, no Dock icon)
-scripts/build-app.sh              Builds, signs and installs the .app
+scripts/build-app.sh              Builds, signs and installs the .app (INSTALL=0 skips install)
 docs/superpowers/                 Design spec and implementation plan
 ```
 
