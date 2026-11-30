@@ -20,6 +20,8 @@ public struct GestureConfig: Sendable {
     public var tapMaxTravel: Float
     /// A tap starting sooner than this after the previous session ended is ignored.
     public var tapIgnoreAfterSession: TimeInterval
+    /// Longest whole touch episode (first finger down to last finger lift, in frame time) that can be a tap.
+    public var tapEpisodeMax: TimeInterval
 
     public init(
         stepThreshold: Float = 0.08,
@@ -32,7 +34,8 @@ public struct GestureConfig: Sendable {
         invertVertical: Bool = false,
         tapMaxDuration: TimeInterval = 0.30,
         tapMaxTravel: Float = 0.03,
-        tapIgnoreAfterSession: TimeInterval = 0.4
+        tapIgnoreAfterSession: TimeInterval = 0.4,
+        tapEpisodeMax: TimeInterval = 0.50
     ) {
         self.stepThreshold = stepThreshold
         self.settleFrames = settleFrames
@@ -45,6 +48,7 @@ public struct GestureConfig: Sendable {
         self.tapMaxDuration = tapMaxDuration
         self.tapMaxTravel = tapMaxTravel
         self.tapIgnoreAfterSession = tapIgnoreAfterSession
+        self.tapEpisodeMax = tapEpisodeMax
     }
 
     /// Builds a config from user defaults; missing, invalid or non-positive values fall back to defaults.
@@ -65,6 +69,7 @@ public struct GestureConfig: Sendable {
         if let b = get("invertVertical") as? Bool { c.invertVertical = b }
         if let v = positiveDouble("tapMaxDuration") { c.tapMaxDuration = v }
         if let v = positiveDouble("tapMaxTravel") { c.tapMaxTravel = Float(v) }
+        if let v = positiveDouble("tapEpisodeMax") { c.tapEpisodeMax = v }
         return c
     }
 }

@@ -1,6 +1,6 @@
 # Three-Finger Tap Force Quit Implementation Plan
 
-> Revision: the action was changed to Command+W (close window) before shipping, and the force-quit parts of this plan were removed.
+> Historical: this plan was written for a force-quit tap and is superseded by the spec addendum 2026-11-30 (Command+W); the body is kept for history.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development. Steps use checkbox syntax.
 

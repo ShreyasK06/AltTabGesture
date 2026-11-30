@@ -144,13 +144,17 @@ A quick three-finger tap sends <kbd>⌘ Command</kbd> + <kbd>W</kbd>, which clos
 still ask about unsaved changes as they would for the keyboard shortcut, so nothing is closed without the app's own
 confirmation.
 
-- **Detection:** a quick three-finger touch and lift, with little finger movement. A tap is not recognised after a
-  swipe or after a four-finger gesture, and a swipe never counts as a tap.
+- **Detection:** a quick three-finger touch and lift, with little finger movement. A tap is not recognised within 0.4 s
+  after a swipe or a four-finger gesture, and a swipe never counts as a tap. The tap is only reported once every
+  finger has left the pad, and the whole touch must be short, so fingers resting on the pad prevent taps by design.
 - The status line shows *Closed window* for a few seconds afterwards.
 - It is on by default. To turn it off, uncheck *Three-finger tap closes window (⌘W)* in the menu, or run
   `defaults write com.local.alttabgesture tapCloseWindow -bool false` and relaunch the app.
 - Tuning (then relaunch): `tapMaxDuration` is the longest touch that still counts as a tap (default 0.30 s) and
-  `tapMaxTravel` is the largest finger drift allowed (default 0.03 of the trackpad).
+  `tapMaxTravel` is the largest finger drift allowed (default 0.03 of the trackpad); `tapEpisodeMax` is the longest
+  whole touch, first finger down to last finger up, that can be a tap (default 0.50 s).
+- Caveat: a three-finger physical click (press) is also short and still, so it can read as a tap. If a tap misfires or
+  does not fire, run the app with `--log-touches` to see the finger counts and timing.
 - macOS's own three-finger tap (*Look up & data detectors*) must stay off, as in the installation steps.
 
 ## Verifying your trackpad

@@ -50,15 +50,18 @@ final class CGEventKeyPoster: KeyPoster {
     /// Command down, W down/up carrying only the Command flag, Command up.
     func tapCloseWindow() {
         let source = CGEventSource(stateID: .hidSystemState)
-        func post(_ code: CGKeyCode, down: Bool, flags: CGEventFlags, flagsChanged: Bool) {
-            guard let event = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down) else { return }
+        func make(_ code: CGKeyCode, down: Bool, flags: CGEventFlags, flagsChanged: Bool) -> CGEvent? {
+            guard let event = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down) else { return nil }
             if flagsChanged { event.type = .flagsChanged }
             event.flags = flags
-            event.post(tap: .cghidEventTap)
+            return event
         }
-        post(Self.commandKeyCode, down: true, flags: .maskCommand, flagsChanged: true)
-        post(Self.wKeyCode, down: true, flags: .maskCommand, flagsChanged: false)
-        post(Self.wKeyCode, down: false, flags: .maskCommand, flagsChanged: false)
-        post(Self.commandKeyCode, down: false, flags: [], flagsChanged: true)
+        // Build all four first: Command is only pressed if its release can also be posted.
+        guard let commandDown = make(Self.commandKeyCode, down: true, flags: .maskCommand, flagsChanged: true),
+              let wDown = make(Self.wKeyCode, down: true, flags: .maskCommand, flagsChanged: false),
+              let wUp = make(Self.wKeyCode, down: false, flags: .maskCommand, flagsChanged: false),
+              let commandUp = make(Self.commandKeyCode, down: false, flags: [], flagsChanged: true)
+        else { return }
+        for event in [commandDown, wDown, wUp, commandUp] { event.post(tap: .cghidEventTap) }
     }
 }

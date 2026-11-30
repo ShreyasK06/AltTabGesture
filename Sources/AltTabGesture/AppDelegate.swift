@@ -114,7 +114,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func handleTap(now: TimeInterval) {
         guard tapCloseWindowEnabled else { return }
         poster.tapCloseWindow()
-        transientStatus = "Closed window"
+        transientStatus = "Sent ⌘W"
         transientStatusExpiry = now + Self.transientStatusDuration
         updateMenu()
     }
@@ -137,6 +137,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         releaseEverything()
         if sourceRunning { source.stop(); sourceRunning = false }
         releaseEverything()
+        recognizer.clearHistory()
         sourceError = nil
         knownDeviceCount = nil
         apply()

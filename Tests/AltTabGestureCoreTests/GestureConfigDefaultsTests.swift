@@ -90,4 +90,13 @@ import Testing
         #expect(bad.tapMaxTravel == 0.03)
         #expect(config([:]).tapMaxDuration == 0.30)
     }
+
+    @Test func tapEpisodeMaxParsesAndFallsBack() {
+        #expect(GestureConfig().tapEpisodeMax == 0.50)
+        #expect(config(["tapEpisodeMax": 0.8]).tapEpisodeMax == 0.8)
+        #expect(config(["tapEpisodeMax": 1]).tapEpisodeMax == 1)
+        #expect(config(["tapEpisodeMax": -1.0]).tapEpisodeMax == 0.50)
+        #expect(config(["tapEpisodeMax": true]).tapEpisodeMax == 0.50)
+        #expect(config([:]).tapEpisodeMax == 0.50)
+    }
 }
