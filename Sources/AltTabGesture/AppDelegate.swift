@@ -105,7 +105,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func timeoutTick() {
         let now = ProcessInfo.processInfo.systemUptime
         driver.checkTimeout(now: now)
-        if let last = lastFrameTime, now - last > 1 { gate.reset() }
+        if let last = lastFrameTime, now - last > 1 { gate.reset(); suppressor.reset() }
     }
 
     /// Release everything, stop the touch source and let apply() start it again
@@ -125,6 +125,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for event in recognizer.reset() { driver.handle(event, now: now) }
         driver.forceRelease()
         gate.reset()
+        suppressor.reset()
         suppressor.stop()
     }
 
@@ -152,7 +153,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             sourceError = nil
             apply()
         }
-        if enabled && trusted && !suppressor.isRunning { _ = suppressor.start() }
+        if enabled && trusted && sourceError == nil && !suppressor.isRunning { _ = suppressor.start() }
         if sourceRunning, let count = source.deviceCount() {
             if let known = knownDeviceCount, known != count {
                 restartSource()
@@ -178,8 +179,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if sourceRunning { source.stop(); sourceRunning = false }
             releaseEverything()
             sourceError = nil
-        } else if !suppressor.isRunning {
-            _ = suppressor.start()   // failure is silent; retried on the 3s tick
         }
         if shouldRun && !sourceRunning && sourceError == nil {
             do {
@@ -189,6 +188,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 releaseEverything()
                 sourceError = Self.describe(error)
             }
+        }
+        // Skipped while the touch source is failing, so the tap is not rebuilt every 3 s without a trackpad.
+        if shouldRun && sourceError == nil && !suppressor.isRunning {
+            _ = suppressor.start()   // failure is silent; retried on the 3s tick
         }
         // Poll quickly only while waiting for permission is already covered by the 3s timer.
         updateMenu()

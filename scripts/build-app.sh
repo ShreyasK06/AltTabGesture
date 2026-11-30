@@ -24,9 +24,20 @@ if [ "${INSTALL:-1}" = "0" ]; then
     exit 0
 fi
 
-# Quit a running instance so the copy is not in use.
+if [ ! -w /Applications ]; then
+    echo "error: /Applications is not writable; cannot install. Use INSTALL=0 to build only." >&2
+    exit 1
+fi
+
+# Quit a running instance so the copy is not in use. This also stops a `swift run` dev instance.
 pkill -x AltTabGesture || true
 sleep 0.5
 rm -rf "$DEST"
 cp -R "$APP" "$DEST"
 echo "Installed $DEST"
+
+OLD="$HOME/Applications/AltTabGesture.app"
+if [ -e "$OLD" ]; then
+    echo "WARNING: an older copy exists at $OLD (not removed)." >&2
+    echo "  Turn off Launch at Login in it, quit it, delete it, and re-grant Accessibility to $DEST." >&2
+fi

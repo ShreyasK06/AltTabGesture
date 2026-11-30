@@ -24,10 +24,11 @@ trackpad ──▶ MultitouchSupport ──▶ DeviceArbiter ──▶ GestureRe
 
 1. Raw touches come from Apple's private `MultitouchSupport` framework, loaded at runtime.
 2. Only one device is listened to at a time, so a Magic Mouse resting under your hand cannot trigger it.
-3. A three-finger swipe is recognised from normalised finger positions. Mostly-vertical motion, two-finger
+3. A three-finger swipe is recognised from normalised finger positions. Two-finger
    scrolling and brief accidental touches are ignored, and a fourth finger (Mission Control) ends the gesture.
 4. Mostly-vertical swipes send <kbd>↑</kbd> / <kbd>↓</kbd> while the switcher is open, that is, after at least
-   one horizontal step. Vertical swipes before that are ignored and never press <kbd>⌥</kbd>.
+   one horizontal step. Vertical swipes are ignored until the switcher is open, and below `verticalStepThreshold`; they never press
+   <kbd>⌥</kbd>.
 5. On the first step the app presses <kbd>⌥</kbd>, then taps <kbd>Tab</kbd> (or <kbd>⇧ Tab</kbd> for left).
    Lifting your fingers releases <kbd>⌥</kbd>, which makes AltTab switch.
 
@@ -70,6 +71,12 @@ without installing, run `INSTALL=0 scripts/build-app.sh`. Then:
 > Blocking scroll events uses an event tap; if macOS asks for one more permission for it, grant it. Without it
 > the app still works, but scrolling behind the switcher is not blocked.
 
+### Upgrading from an earlier install
+
+Earlier versions installed to `~/Applications`. To move to `/Applications`: turn off *Launch at Login* in the old
+copy, quit it, delete `~/Applications/AltTabGesture.app`, remove its entry from Accessibility, and add
+`/Applications/AltTabGesture.app`.
+
 ## Menu
 
 | Item | What it does |
@@ -111,8 +118,10 @@ Put fingers on the trackpad. It prints `points=N meanX=…` for every frame. Thr
 
 ## Scroll blocking
 
-While three or more fingers touch the trackpad, and for 0.5 s afterwards (to catch scroll momentum), scroll-wheel
-and swipe events are discarded by an event tap. At any other time nothing is touched, so two-finger scrolling is
+While three or more fingers touch the trackpad, and for 0.5 s afterwards, scroll-wheel and swipe events are
+discarded by an event tap. A scroll that was swallowed is followed through its momentum phase, so inertia after you
+lift your fingers does not scroll the window either; this stops when momentum ends, when a new scroll begins, or
+after 3 s at most. At any other time nothing is touched, so two-finger scrolling is
 unaffected. The tap fails open: if it cannot be created, is disabled by the system, or the app is disabled, lacks
 permission, sleeps or quits, events pass through unchanged.
 
@@ -125,6 +134,9 @@ Holding a modifier key on someone's behalf is risky, so the app is built to neve
 - Key presses are blocked without Accessibility permission, but a release is **always** sent.
 - Watchdogs, checked every second: **2 s** without touch frames during a swipe, and **10 s** without a step.
 - The app restarts its touch source after wake and when a trackpad or mouse is connected or removed.
+
+- The scroll tap runs on the app's main thread, so if the app hangs, scrolling and swipes system-wide stall until
+  macOS disables the tap (a few seconds) and then recover.
 
 If the app is force-quit, crashes, or its main thread hangs while <kbd>⌥</kbd> is held, macOS cannot be told
 to release it: press and release the physical <kbd>⌥ Option</kbd> key once.
@@ -153,6 +165,7 @@ Sources/
     DeviceArbiter.swift     Chooses the single active touch device
     GestureRecognizer.swift Three-finger swipe state machine
     ScrollSuppressionGate.swift  Decides when scroll events are swallowed
+    ScrollSwallowTracker.swift    Keeps swallowing a scroll through its momentum phase
     ShortcutDriver.swift    Arms, holds and releases ⌥, taps Tab and arrows, runs the watchdogs
     PermissionGatedKeyPoster.swift  Blocks presses without permission, never blocks a release
   AltTabGesture/          macOS-specific shell

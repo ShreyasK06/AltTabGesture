@@ -146,6 +146,21 @@ private func settled(_ r: GestureRecognizer, x: Float = 0.5, y: Float = 0.5) -> 
         #expect(r.process(frame(3, x: 0.5, y: 0.5)).isEmpty)
     }
 
+    @Test func dyEqualToVerticalStepThresholdSteps() {
+        let r = GestureRecognizer(config: GestureConfig(verticalStepThreshold: 0.25))
+        _ = settled(r, x: 0.25, y: 0.25)
+        #expect(r.process(frame(3, x: 0.25, y: 0.5)) == [.step(.up)])
+        let r2 = GestureRecognizer(config: GestureConfig(verticalStepThreshold: 0.25))
+        _ = settled(r2, x: 0.25, y: 0.5)
+        #expect(r2.process(frame(3, x: 0.25, y: 0.25)) == [.step(.down)])
+    }
+
+    @Test func dyJustBelowVerticalStepThresholdDoesNotStep() {
+        let r = GestureRecognizer(config: GestureConfig(verticalStepThreshold: 0.25))
+        _ = settled(r, x: 0.25, y: 0.25)
+        #expect(r.process(frame(3, x: 0.25, y: 0.4999)).isEmpty)
+    }
+
     @Test func invertDirectionSwapsSteps() {
         let r = GestureRecognizer(config: GestureConfig(invertDirection: true))
         _ = settled(r)

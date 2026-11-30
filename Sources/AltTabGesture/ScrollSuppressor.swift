@@ -10,6 +10,7 @@ import AltTabGestureCore
 @MainActor
 final class ScrollSuppressor {
     private let gate: ScrollSuppressionGate
+    private let tracker = ScrollSwallowTracker()
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
 
@@ -28,7 +29,11 @@ final class ScrollSuppressor {
             guard let userInfo else { return Unmanaged.passUnretained(event) }
             let suppressor = Unmanaged<ScrollSuppressor>.fromOpaque(userInfo).takeUnretainedValue()
             // Only Sendable values cross into the main-actor closure; the event stays outside.
-            let suppress = MainActor.assumeIsolated { suppressor.shouldSwallow(type: type) }
+            let scrollPhase = Int(event.getIntegerValueField(.scrollWheelEventScrollPhase))
+            let momentumPhase = Int(event.getIntegerValueField(.scrollWheelEventMomentumPhase))
+            let suppress = MainActor.assumeIsolated {
+                suppressor.shouldSwallow(type: type, scrollPhase: scrollPhase, momentumPhase: momentumPhase)
+            }
             return suppress ? nil : Unmanaged.passUnretained(event)
         }
         guard let port = CGEvent.tapCreate(
@@ -47,8 +52,14 @@ final class ScrollSuppressor {
         return true
     }
 
+    /// Forgets any in-progress scroll sequence. Call wherever the gate is reset.
+    func reset() {
+        tracker.reset()
+    }
+
     /// Idempotent.
     func stop() {
+        tracker.reset()
         if let tap { CGEvent.tapEnable(tap: tap, enable: false) }
         if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
         if let tap { CFMachPortInvalidate(tap) }
@@ -57,13 +68,18 @@ final class ScrollSuppressor {
     }
 
     /// True when the event should be discarded. System-disable notifications re-enable the tap and pass through.
-    private func shouldSwallow(type: CGEventType) -> Bool {
+    private func shouldSwallow(type: CGEventType, scrollPhase: Int, momentumPhase: Int) -> Bool {
         switch type {
         case .tapDisabledByTimeout, .tapDisabledByUserInput:
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
             return false
         default:
-            return gate.shouldSuppress(now: ProcessInfo.processInfo.systemUptime)
+            let now = ProcessInfo.processInfo.systemUptime
+            let gateActive = gate.shouldSuppress(now: now)
+            // Swipe events carry no scroll phases, so they follow the gate alone.
+            if type.rawValue == 31 { return gateActive }
+            return tracker.shouldSwallow(
+                gateActive: gateActive, scrollPhase: scrollPhase, momentumPhase: momentumPhase, now: now)
         }
     }
 }

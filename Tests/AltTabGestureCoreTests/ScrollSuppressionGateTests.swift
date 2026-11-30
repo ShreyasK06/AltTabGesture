@@ -41,3 +41,14 @@ import Testing
         #expect(!g.shouldSuppress(now: 1))
     }
 }
+
+@Suite struct ScrollSuppressionGateBoundaryTests {
+    @Test func holdAfterBoundaryIsExclusive() {
+        let g = ScrollSuppressionGate(holdAfter: 0.5)
+        g.noteTouchCount(3, now: 1)
+        g.noteTouchCount(0, now: 1)
+        #expect(g.shouldSuppress(now: 1.25))
+        #expect(g.shouldSuppress(now: 1.4999))
+        #expect(!g.shouldSuppress(now: 1.5))
+    }
+}
