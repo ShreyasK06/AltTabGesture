@@ -147,7 +147,7 @@ confirmation.
 - **Detection:** a quick three-finger touch and lift, with little finger movement. A tap is not recognised within 0.4 s
   after a swipe or a four-finger gesture, and a swipe never counts as a tap. The tap is only reported once every
   finger has left the pad, and the whole touch must be short, so fingers resting on the pad prevent taps by design.
-- The status line shows *Closed window* for a few seconds afterwards.
+- The status line shows *Sent ⌘W* for a few seconds afterwards.
 - It is on by default. To turn it off, uncheck *Three-finger tap closes window (⌘W)* in the menu, or run
   `defaults write com.local.alttabgesture tapCloseWindow -bool false` and relaunch the app.
 - Tuning (then relaunch): `tapMaxDuration` is the longest touch that still counts as a tap (default 0.30 s) and
