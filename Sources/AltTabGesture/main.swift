@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import AltTabGestureCore
 
 if CommandLine.arguments.contains("--log-touches") {
@@ -14,5 +14,12 @@ if CommandLine.arguments.contains("--log-touches") {
     }
     RunLoop.main.run()
 } else {
-    print("AltTabGesture")
+    MainActor.assumeIsolated {
+        let app = NSApplication.shared
+        let delegate = AppDelegate()  // NSApplication.delegate is weak; keep alive here
+        app.delegate = delegate
+        app.setActivationPolicy(.accessory)
+        app.run()
+        withExtendedLifetime(delegate) {}
+    }
 }
