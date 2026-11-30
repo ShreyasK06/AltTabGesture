@@ -141,6 +141,20 @@ defaults write com.local.alttabgesture maxStepsPerFrame -int 3          # most s
 
 To remove a setting: `defaults delete com.local.alttabgesture stepThreshold`.
 
+## Diagnostic log
+
+The app keeps the last few thousand touch frames and decisions in memory (about the last minute of activity). If a
+gesture misbehaves, choose *Save Diagnostic Log…* from the menu right afterwards, before doing anything else, so the
+relevant events are still in the buffer. The log is written to
+`~/Library/Logs/AltTabGesture/touch-log-YYYYMMDD-HHMMSS.txt` (readable only by you) and revealed in Finder.
+
+It contains a header (app and macOS version, the settings in effect), then one line per entry: touch frames
+(finger count and mean position only), the gesture events the recognizer produced, and the keys this app posted
+(Option down/up, Tab, Shift-Tab, arrows, Command+W), plus releases, restarts and permission changes.
+
+Privacy: nothing you type is recorded, and no per-finger data or window contents are captured. Nothing is sent
+anywhere; the log stays on your Mac until you share it.
+
 ## Three-finger tap closes window
 
 A quick three-finger tap sends <kbd>⌘ Command</kbd> + <kbd>W</kbd>, which closes the front window or tab. Apps

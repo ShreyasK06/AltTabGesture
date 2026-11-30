@@ -13,9 +13,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let recognizer = GestureRecognizer(config: AppDelegate.config)
     /// Wall-clock expiry for a finger-count dip, in case frames stop arriving during it.
     private var dipExpiry: DispatchWorkItem?
-    private let poster = PermissionGatedKeyPoster(
-        inner: CGEventKeyPoster(),
-        isTrusted: { CGEventKeyPoster.hasAccessibilityPermission(prompt: false) })
+    private let recorder = DiagnosticRecorder()
+    private lazy var poster = RecordingKeyPoster(
+        inner: PermissionGatedKeyPoster(
+            inner: CGEventKeyPoster(),
+            isTrusted: { CGEventKeyPoster.hasAccessibilityPermission(prompt: false) }),
+        recorder: recorder,
+        clock: { ProcessInfo.processInfo.systemUptime })
     private lazy var driver = ShortcutDriver(poster: poster, config: AppDelegate.config)
     private let source = MultitouchTouchSource()
     private let gate = ScrollSuppressionGate()
@@ -75,7 +79,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.releaseEverything() }
+            MainActor.assumeIsolated { self?.releaseEverything(reason: "sleep") }
         }
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
@@ -92,9 +96,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        releaseEverything()
+        releaseEverything(reason: "terminate")
         source.stop()
-        releaseEverything()
+        releaseEverything(reason: "terminate")
         suppressor.stop()
     }
 
@@ -106,7 +110,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         lastFrameTime = now
         gate.noteTouchCount(frame.points.count, now: now)
         driver.noteFrame(now: now)
+        let n = frame.points.count
+        let sumX = frame.points.reduce(Float(0)) { $0 + $1.x }
+        let sumY = frame.points.reduce(Float(0)) { $0 + $1.y }
+        recorder.recordFrame(now: now, count: n, meanX: n > 0 ? sumX / Float(n) : 0,
+                             meanY: n > 0 ? sumY / Float(n) : 0, deviceTimestamp: frame.timestamp)
         for event in recognizer.process(frame) {
+            recorder.recordEvent(event, now: now)
             driver.handle(event, now: now)
             if event == .tap { handleTap(now: now) }
         }
@@ -128,7 +138,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         dipExpiry = nil
         guard recognizer.isInDip else { return }
         let now = ProcessInfo.processInfo.systemUptime
-        for event in recognizer.expireDip() { driver.handle(event, now: now) }
+        recorder.recordAction("dip expiry fired", now: now)
+        for event in recognizer.expireDip() {
+            recorder.recordEvent(event, now: now)
+            driver.handle(event, now: now)
+        }
     }
 
     private func cancelDipExpiry() {
@@ -160,9 +174,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Release everything, stop the touch source and let apply() start it again
     /// (after wake or a device-list change).
     private func restartSource() {
-        releaseEverything()
+        recorder.recordAction("source restart", now: ProcessInfo.processInfo.systemUptime)
+        releaseEverything(reason: "restart")
         if sourceRunning { source.stop(); sourceRunning = false }
-        releaseEverything()
+        releaseEverything(reason: "restart")
         recognizer.clearHistory()
         sourceError = nil
         knownDeviceCount = nil
@@ -170,11 +185,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// Reset recognizer (feeding .ended to driver) and force the modifier up.
-    private func releaseEverything() {
+    private func releaseEverything(reason: String = "unspecified") {
         let now = ProcessInfo.processInfo.systemUptime
+        recorder.recordAction("release: \(reason)", now: now)
         transientStatus = nil
         cancelDipExpiry()
-        for event in recognizer.reset() { driver.handle(event, now: now) }
+        for event in recognizer.reset() {
+            recorder.recordEvent(event, now: now)
+            driver.handle(event, now: now)
+        }
         driver.forceRelease()
         gate.reset()
         suppressor.stop()   // also clears the swallow tracker
@@ -187,7 +206,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let src = DispatchSource.makeSignalSource(signal: sig, queue: .main)
             src.setEventHandler { [weak self] in
                 MainActor.assumeIsolated {
-                    self?.releaseEverything()
+                    self?.releaseEverything(reason: "signal")
                     NSApp.terminate(nil)
                 }
             }
@@ -217,6 +236,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func recheckPermission() {
         let now = CGEventKeyPoster.hasAccessibilityPermission(prompt: false)
         if now != trusted {
+            recorder.recordAction(now ? "permission: granted" : "permission: lost",
+                                  now: ProcessInfo.processInfo.systemUptime)
             trusted = now
             apply()
         }
@@ -226,9 +247,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func apply() {
         let shouldRun = enabled && trusted
         if !shouldRun {
-            releaseEverything()
+            let reason = enabled ? "permission lost" : "disable"
+            releaseEverything(reason: reason)
             if sourceRunning { source.stop(); sourceRunning = false }
-            releaseEverything()
+            releaseEverything(reason: reason)
             sourceError = nil
         }
         if shouldRun && !sourceRunning && sourceError == nil {
@@ -236,7 +258,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 try source.start()
                 sourceRunning = true
             } catch {
-                releaseEverything()
+                releaseEverything(reason: "source start failed")
                 sourceError = Self.describe(error)
             }
         }
@@ -273,6 +295,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settings.target = self
         grantItem.target = self
         let reminder = NSMenuItem(title: "Turn off macOS three-finger swipe gestures", action: nil, keyEquivalent: "")
+        let saveLog = NSMenuItem(title: "Save Diagnostic Log…", action: #selector(saveDiagnosticLog), keyEquivalent: "")
+        saveLog.target = self
         let quit = NSMenuItem(title: "Quit", action: #selector(quitApp), keyEquivalent: "q")
         quit.target = self
 
@@ -287,6 +311,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(settings)
         menu.addItem(reminder)
         menu.addItem(.separator())
+        menu.addItem(saveLog)
         menu.addItem(quit)
         statusItem.menu = menu
     }
@@ -344,6 +369,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
             NSWorkspace.shared.open(url)
         }
+    }
+
+    @objc private func saveDiagnosticLog() {
+        let now = ProcessInfo.processInfo.systemUptime
+        let stamp = DateFormatter()
+        stamp.locale = Locale(identifier: "en_US_POSIX")
+        stamp.dateFormat = "yyyyMMdd-HHmmss"
+        let fm = FileManager.default
+        let dir = fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/AltTabGesture", isDirectory: true)
+        let file = dir.appendingPathComponent("touch-log-\(stamp.string(from: Date())).txt")
+        do {
+            try fm.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            let text = recorder.snapshot(header: diagnosticHeader())
+            guard fm.createFile(atPath: file.path, contents: Data(text.utf8), attributes: [.posixPermissions: 0o600]) else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+            NSWorkspace.shared.activateFileViewerSelecting([file])
+            transientStatus = "Saved log: \(file.lastPathComponent)"
+        } catch {
+            transientStatus = "Log save failed: \(error.localizedDescription)"
+        }
+        transientStatusExpiry = now + Self.transientStatusDuration
+        updateMenu()
+    }
+
+    private func diagnosticHeader() -> String {
+        let c = Self.config
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "unknown"
+        return """
+        AltTabGesture diagnostic log
+        Saved: \(ISO8601DateFormatter().string(from: Date()))
+        App version: \(version)
+        macOS: \(ProcessInfo.processInfo.operatingSystemVersionString)
+        Enabled: \(enabled)  Trusted: \(trusted)  Tap closes window: \(tapCloseWindowEnabled)
+        Config: stepThreshold=\(c.stepThreshold) settleFrames=\(c.settleFrames) verticalRatio=\(c.verticalRatio) \
+        invertDirection=\(c.invertDirection) inactivityTimeout=\(c.inactivityTimeout) \
+        frameSilenceTimeout=\(c.frameSilenceTimeout) verticalStepThreshold=\(c.verticalStepThreshold) \
+        invertVertical=\(c.invertVertical) tapMaxDuration=\(c.tapMaxDuration) tapMaxTravel=\(c.tapMaxTravel) \
+        tapIgnoreAfterSession=\(c.tapIgnoreAfterSession) tapEpisodeMax=\(c.tapEpisodeMax) \
+        dipGraceTime=\(c.dipGraceTime) reversalFactor=\(c.reversalFactor) maxStepsPerFrame=\(c.maxStepsPerFrame)
+        Contents: finger counts and mean positions, gesture decisions and keys posted by this app only.
+        """
     }
 
     @objc private func quitApp() {
