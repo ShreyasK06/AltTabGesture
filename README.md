@@ -71,7 +71,7 @@ Follow the prompts, then check with `swift --version`. It should report Swift 6 
 ### 3. Build and install AltTabGesture
 
 ```sh
-git clone <repository-url>
+git clone https://github.com/ShreyasK06/AltTabGesture.git
 cd AltTabGesture
 scripts/build-app.sh
 ```
