@@ -14,6 +14,12 @@ public struct GestureConfig: Sendable {
     /// Normalized vertical travel per up/down step.
     public var verticalStepThreshold: Float
     public var invertVertical: Bool
+    /// Longest three-finger session (seconds of frame time) that still counts as a tap.
+    public var tapMaxDuration: TimeInterval
+    /// Largest normalized drift (either axis) from the start position that still counts as a tap.
+    public var tapMaxTravel: Float
+    /// A tap starting sooner than this after the previous session ended is ignored.
+    public var tapIgnoreAfterSession: TimeInterval
 
     public init(
         stepThreshold: Float = 0.08,
@@ -23,7 +29,10 @@ public struct GestureConfig: Sendable {
         inactivityTimeout: TimeInterval = 10,
         frameSilenceTimeout: TimeInterval = 2.0,
         verticalStepThreshold: Float = 0.12,
-        invertVertical: Bool = false
+        invertVertical: Bool = false,
+        tapMaxDuration: TimeInterval = 0.30,
+        tapMaxTravel: Float = 0.03,
+        tapIgnoreAfterSession: TimeInterval = 0.4
     ) {
         self.stepThreshold = stepThreshold
         self.settleFrames = settleFrames
@@ -33,6 +42,9 @@ public struct GestureConfig: Sendable {
         self.frameSilenceTimeout = frameSilenceTimeout
         self.verticalStepThreshold = verticalStepThreshold
         self.invertVertical = invertVertical
+        self.tapMaxDuration = tapMaxDuration
+        self.tapMaxTravel = tapMaxTravel
+        self.tapIgnoreAfterSession = tapIgnoreAfterSession
     }
 
     /// Builds a config from user defaults; missing, invalid or non-positive values fall back to defaults.
@@ -51,6 +63,8 @@ public struct GestureConfig: Sendable {
         if let v = positiveDouble("frameSilenceTimeout") { c.frameSilenceTimeout = v }
         if let v = positiveDouble("verticalStepThreshold") { c.verticalStepThreshold = Float(v) }
         if let b = get("invertVertical") as? Bool { c.invertVertical = b }
+        if let v = positiveDouble("tapMaxDuration") { c.tapMaxDuration = v }
+        if let v = positiveDouble("tapMaxTravel") { c.tapMaxTravel = Float(v) }
         return c
     }
 }

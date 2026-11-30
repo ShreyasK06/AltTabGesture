@@ -235,4 +235,19 @@ final class FakePoster: KeyPoster {
         d.handle(.step(.next), now: 3.1)
         #expect(p.calls.isEmpty)
     }
+
+    @Test func tapPostsNothingInAnyState() {
+        let p = FakePoster()
+        let d = ShortcutDriver(poster: p)
+        d.handle(.tap, now: 0)
+        d.handle(.began, now: 1)
+        d.handle(.tap, now: 1.1)
+        d.handle(.step(.next), now: 2)
+        let before = p.calls
+        d.handle(.tap, now: 2.1)
+        #expect(p.calls == before)
+        #expect(p.calls == [.modifier(true), .tab(shift: false)])
+        d.handle(.ended, now: 3)
+        #expect(p.calls.last == .modifier(false))
+    }
 }

@@ -35,7 +35,7 @@ private func settled(_ r: GestureRecognizer, x: Float = 0.5, y: Float = 0.5) -> 
     @Test func liftingAFingerEnds() {
         let r = GestureRecognizer()
         _ = settled(r)
-        #expect(r.process(frame(2)) == [.ended])
+        #expect(r.process(frame(2, t: 1)) == [.ended])
     }
 
     @Test func fourFingersEndsWithoutStep() {
@@ -67,7 +67,7 @@ private func settled(_ r: GestureRecognizer, x: Float = 0.5, y: Float = 0.5) -> 
     @Test func newSessionAfterEndedNeedsFullSettle() {
         let r = GestureRecognizer()
         _ = settled(r)
-        #expect(r.process(frame(2)) == [.ended])
+        #expect(r.process(frame(2, t: 1)) == [.ended])
         for _ in 0..<(GestureConfig().settleFrames - 1) {
             #expect(r.process(frame(3)).isEmpty)
         }
@@ -173,5 +173,102 @@ private func settled(_ r: GestureRecognizer, x: Float = 0.5, y: Float = 0.5) -> 
         _ = settled(r)
         #expect(r.reset() == [.ended])
         #expect(r.reset().isEmpty)
+    }
+
+    // MARK: tap
+
+    private func tapSession(_ r: GestureRecognizer, start: TimeInterval = 0, duration: TimeInterval = 0.15,
+                            drift: Float = 0.01, endCount: Int = 2) -> [GestureEvent] {
+        for _ in 0..<GestureConfig().settleFrames { _ = r.process(frame(3, t: start)) }
+        _ = r.process(frame(3, x: 0.5 + drift / 2, t: start + duration / 2))
+        _ = r.process(frame(3, x: 0.5 + drift, t: start + duration - 0.01))
+        return r.process(frame(endCount, t: start + duration))
+    }
+
+    @Test func tapEndsWithTapThenEndedTwoFingers() {
+        #expect(tapSession(GestureRecognizer()) == [.tap, .ended])
+    }
+
+    @Test func tapEndsWithTapThenEndedZeroFingers() {
+        #expect(tapSession(GestureRecognizer(), endCount: 0) == [.tap, .ended])
+    }
+
+    @Test func slowTouchIsNotATap() {
+        #expect(tapSession(GestureRecognizer(), duration: 0.31) == [.ended])
+    }
+
+    @Test func durationExactlyAtLimitIsATap() {
+        #expect(tapSession(GestureRecognizer(), duration: 0.30) == [.tap, .ended])
+    }
+
+    @Test func travelBeyondLimitIsNotATap() {
+        #expect(tapSession(GestureRecognizer(), drift: 0.04) == [.ended])
+    }
+
+    @Test func travelExactlyAtLimitIsATap() {
+        let r = GestureRecognizer(config: GestureConfig(stepThreshold: 10, verticalStepThreshold: 10, tapMaxTravel: 0.25))
+        for _ in 0..<3 { _ = r.process(frame(3, x: 0.5, t: 0)) }
+        _ = r.process(frame(3, x: 0.75, t: 0.1))
+        #expect(r.process(frame(2, t: 0.2)) == [.tap, .ended])
+    }
+
+    @Test func verticalTravelBeyondLimitIsNotATap() {
+        let r = GestureRecognizer()
+        _ = settled(r)
+        _ = r.process(frame(3, y: 0.54, t: 0.1))
+        #expect(r.process(frame(2, t: 0.2)) == [.ended])
+    }
+
+    @Test func sessionWithStepIsNotATap() {
+        let r = GestureRecognizer()
+        _ = settled(r)
+        #expect(r.process(frame(3, x: 0.59, t: 0.1)) == [.step(.next)])
+        #expect(r.process(frame(2, x: 0.59, t: 0.15)) == [.ended])
+    }
+
+    @Test func fourFingersDuringSessionIsNotATap() {
+        let r = GestureRecognizer()
+        _ = settled(r)
+        #expect(r.process(frame(4, t: 0.05)) == [.ended])
+        #expect(r.process(frame(2, t: 0.1)).isEmpty)
+    }
+
+    @Test func fourFingersThenBackToThreeThenLiftIsNotATap() {
+        let r = GestureRecognizer()
+        for _ in 0..<3 { _ = r.process(frame(3, t: 0)) }
+        _ = r.process(frame(4, t: 0.05))
+        for _ in 0..<3 { _ = r.process(frame(3, t: 0.06)) }
+        #expect(r.process(frame(2, t: 0.1)) == [.ended])
+    }
+
+    @Test func resetNeverTaps() {
+        let r = GestureRecognizer()
+        _ = settled(r)
+        #expect(r.reset() == [.ended])
+    }
+
+    @Test func twoFingerOnlySequenceEmitsNothing() {
+        let r = GestureRecognizer()
+        for i in 0..<10 { #expect(r.process(frame(2, t: Double(i) * 0.01)).isEmpty) }
+        #expect(r.process(frame(0, t: 0.2)).isEmpty)
+    }
+
+    @Test func tapSoonAfterPreviousSessionIsIgnored() {
+        let r = GestureRecognizer()
+        #expect(tapSession(r, start: 0, duration: 0.1) == [.tap, .ended])
+        #expect(tapSession(r, start: 0.3, duration: 0.1) == [.ended])
+    }
+
+    @Test func tapAfterIgnoreWindowIsATap() {
+        let r = GestureRecognizer()
+        #expect(tapSession(r, start: 0, duration: 0.1) == [.tap, .ended])
+        #expect(tapSession(r, start: 0.6, duration: 0.1) == [.tap, .ended])
+    }
+
+    @Test func tapSoonAfterResetIsIgnored() {
+        let r = GestureRecognizer()
+        for _ in 0..<3 { _ = r.process(frame(3, t: 1.0)) }
+        _ = r.reset()
+        #expect(tapSession(r, start: 1.2, duration: 0.1) == [.ended])
     }
 }

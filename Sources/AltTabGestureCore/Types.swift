@@ -31,6 +31,8 @@ public enum GestureEvent: Equatable, Sendable {
     case began
     case step(Direction)
     case ended
+    /// A quick three-finger touch-and-lift with no swipe. Always precedes `.ended`.
+    case tap
 }
 
 public protocol TouchSource: AnyObject {

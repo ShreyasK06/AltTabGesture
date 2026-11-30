@@ -73,4 +73,21 @@ import Testing
         #expect(c.stepThreshold == def.stepThreshold)
         #expect(c.verticalStepThreshold == def.verticalStepThreshold)
     }
+
+    @Test func tapKeysParseAndFallBack() {
+        let def = GestureConfig()
+        #expect(def.tapMaxDuration == 0.30)
+        #expect(def.tapMaxTravel == 0.03)
+        #expect(def.tapIgnoreAfterSession == 0.4)
+        let c = config(["tapMaxDuration": 0.5, "tapMaxTravel": 0.05])
+        #expect(c.tapMaxDuration == 0.5)
+        #expect(c.tapMaxTravel == 0.05)
+        let one = config(["tapMaxDuration": 1, "tapMaxTravel": 1])
+        #expect(one.tapMaxDuration == 1)
+        #expect(one.tapMaxTravel == 1)
+        let bad = config(["tapMaxDuration": -1.0, "tapMaxTravel": true])
+        #expect(bad.tapMaxDuration == 0.30)
+        #expect(bad.tapMaxTravel == 0.03)
+        #expect(config([:]).tapMaxDuration == 0.30)
+    }
 }

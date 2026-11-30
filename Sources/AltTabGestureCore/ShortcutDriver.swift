@@ -38,6 +38,8 @@ public final class ShortcutDriver {
             poster.tapTab(shift: direction == .previous)
         case .ended:
             release()
+        case .tap:
+            return
         }
     }
 
